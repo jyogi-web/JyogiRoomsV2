@@ -1,5 +1,5 @@
 // Cloudflare Workers の設定
-// 本番用の値（ID・チャンネルIDなど）は README「本番環境」を参照して設定する。
+// 各設定値の説明は docs/operations.md「設定値とシークレット」を参照する。
 // ローカル開発では .dev.vars の値が vars を上書きする（APP_ENV=development になる）。
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -43,11 +43,12 @@
 
   "vars": {
     "APP_ENV": "production",
-    "DISCORD_CLIENT_ID": "",
+    // Discord の ID は数値にすると桁が大きく精度が失われるため、必ず文字列で書く
+    "DISCORD_CLIENT_ID": "1459443451367129130",
     // じょぎ Discord サーバー
     "DISCORD_GUILD_ID": "1215894283899633664",
-    "ANNOUNCE_CHANNEL_ID": "",
-    "ENTRY_CHANNEL_ID": "",
+    "ANNOUNCE_CHANNEL_ID": "1491297447459295242",
+    "ENTRY_CHANNEL_ID": "1225254111293870111",
     "NOTIFY_ROOM_ID": "3",
   },
 

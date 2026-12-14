@@ -3,6 +3,7 @@
 // - 不要な権限: 過去の記録の書き換え・削除など、アプリが行わない操作は拒否されること
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import {
   createSession,
@@ -30,15 +31,36 @@ import { TEST_DATABASE_URL, createUser, giveKey, jst, setupTestDb } from "./help
 const db = setupTestDb();
 let app: { db: Db; pool: { end(): Promise<void>; query(sql: string): Promise<unknown> } };
 
-beforeAll(async () => {
-  const sql = readFileSync(
-    fileURLToPath(new URL("../scripts/sql/runtime-role.sql", import.meta.url)),
-    "utf8",
-  );
+// psql のメタコマンド（\set など）を除いて、pg から1回のクエリとして実行する
+const roleScript = readFileSync(
+  fileURLToPath(new URL("../scripts/sql/runtime-role.sql", import.meta.url)),
+  "utf8",
+).replace(/^\\.*$/gm, "");
+
+/** 管理者（テスト DB の接続ユーザー）として SQL を実行する */
+async function asAdmin<T>(run: (client: PoolClient) => Promise<T>) {
   const { pool } = createPool(TEST_DATABASE_URL);
-  await pool.query(sql);
-  await pool.query("ALTER ROLE jyogi_rooms_app PASSWORD 'runtime-role-test'");
-  await pool.end();
+  const client = await pool.connect();
+  try {
+    return await run(client);
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}
+
+beforeAll(async () => {
+  await asAdmin(async (client) => {
+    // 本番と同じく、ロールはログインできない状態で作成してから権限を付与する
+    const { rowCount } = await client.query(
+      "SELECT 1 FROM pg_roles WHERE rolname = 'jyogi_rooms_app'",
+    );
+    if (!rowCount) {
+      await client.query("CREATE ROLE jyogi_rooms_app NOLOGIN");
+    }
+    await client.query(roleScript);
+    await client.query("ALTER ROLE jyogi_rooms_app LOGIN PASSWORD 'runtime-role-test'");
+  });
   const url = new URL(TEST_DATABASE_URL);
   url.username = "jyogi_rooms_app";
   url.password = "runtime-role-test";
@@ -249,5 +271,31 @@ describe("実行用ロールではアプリが行わない操作は拒否され�
     "CREATE TABLE should_not_exist (id int)",
   ])("%s", async (statement) => {
     await expectDenied(statement);
+  });
+});
+
+describe("権限を付与する SQL", () => {
+  test("ロールがほかのロールに所属している場合は、何も変更せずに中断する", async () => {
+    // Neon の管理画面で作成したロール（neon_superuser に所属）に誤って適用する場合を想定する
+    await asAdmin(async (client) => {
+      await client.query("GRANT pg_read_all_data TO jyogi_rooms_app");
+      await client.query("GRANT SELECT ON room_statuses TO jyogi_rooms_app");
+      try {
+        await expect(client.query(roleScript)).rejects.toThrow("ほかのロールに所属");
+        await client.query("ROLLBACK");
+        // 付け直しの前に行う権限の取り消しも実行されていない
+        const { rows } = await client.query<{ granted: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM pg_class, aclexplode(relacl) AS acl
+             WHERE oid = 'room_statuses'::regclass AND acl.grantee = 'jyogi_rooms_app'::regrole
+           ) AS granted`,
+        );
+        expect(rows[0]?.granted).toBe(true);
+      } finally {
+        await client.query("ROLLBACK");
+        await client.query("REVOKE pg_read_all_data FROM jyogi_rooms_app");
+        await client.query("REVOKE SELECT ON room_statuses FROM jyogi_rooms_app");
+      }
+    });
   });
 });

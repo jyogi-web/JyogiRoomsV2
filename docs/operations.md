@@ -21,22 +21,23 @@
 | `hyperdrive[].id` | `apps/server/wrangler.jsonc` | Hyperdrive の ID |
 | `kv_namespaces[].id` | `apps/server/wrangler.jsonc` | KV（`JYOGI_ROOMS_CACHE`）の ID。設定済み |
 | `d1_databases[].database_id` | `apps/server/wrangler.jsonc` | 閲覧ログ D1 の ID（旧 view-log-worker と同じ） |
-| `DISCORD_CLIENT_ID` | `wrangler.jsonc` の `vars` | Discord アプリケーションの ID |
+| `DISCORD_CLIENT_ID` | `wrangler.jsonc` の `vars` | Discord アプリケーションの ID。設定済み |
 | `DISCORD_GUILD_ID` | `wrangler.jsonc` の `vars` | じょぎ Discord サーバーの ID。設定済み |
-| `ANNOUNCE_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 予約・鍵・開閉室の通知と施錠アナウンスを送るチャンネル |
-| `ENTRY_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 入退室の通知を送るチャンネル |
+| `ANNOUNCE_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 予約・鍵・開閉室の通知と施錠アナウンスを送るチャンネル。設定済み |
+| `ENTRY_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 入退室の通知を送るチャンネル。設定済み |
 | `DISCORD_CLIENT_SECRET` | Worker のシークレット | OAuth2 のクライアントシークレット |
 | `DISCORD_BOT_TOKEN` | Worker のシークレット | Bot トークン（通知の送信・サーバー所属の確認） |
 | `DISCORD_PUBLIC_KEY` | Worker のシークレット | Interactions の署名検証用の公開鍵 |
 | `READER_API_KEY` | Worker のシークレット | 学生証リーダーの API キー（リーダーの `.env` の `API_KEY` と同じ値） |
 | `ADMIN_DISCORD_IDS` | Worker のシークレット | admin にする Discord ユーザーID（カンマ区切り）。ログイン時に admin になる |
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | GitHub の Secrets | CI からのデプロイ用 |
-| `DISCORD_BOT_TOKEN` / `DISCORD_CLIENT_ID` | GitHub の Secrets | CI からのスラッシュコマンド登録用 |
+| `DISCORD_BOT_TOKEN` | GitHub の Secrets | CI からのスラッシュコマンド登録用 |
 | `DEPLOY_ENABLED` | GitHub の Variables | `true` にすると main への Push で自動デプロイする |
 
 Worker のシークレットは `pnpm -C apps/server exec wrangler secret put <名前>` で設定します。値をファイルやチャットに残さないでください。
 
 ID やチャンネル ID は秘密情報ではないため `wrangler.jsonc` に記載してリポジトリで管理します。
+Discord の ID は桁が大きく、数値として扱うと精度が失われるため、必ず文字列（`"..."`）で書いてください。
 
 ## 2. 初回の構築
 
@@ -52,19 +53,33 @@ ID やチャンネル ID は秘密情報ではないため `wrangler.jsonc` に�
 2. **実行用の DB ロールを作成する**（Worker が使う、権限を必要最小限に絞ったロール）
 
    ここではロールの作成とパスワードの設定だけを行い、テーブルへの権限は切り替え当日のマイグレーション後に付与する（V2 で追加するテーブルが必要なため。3.2 の手順4）。
-   Neon の管理画面で作成したロールには強い権限（`neon_superuser`）が付くため、SQL で作成する。
+   Neon 公式の「[Create a restricted role without exposing its password](https://neon.com/docs/manage/roles)」の手順に沿って、本物のパスワードが SQL に残らないようにする。
 
-   ```bash
-   docker run --rm -it postgres:17 psql "<Neon の管理者ロールの直接接続 URL>"
-   ```
+   - Neon の管理画面・CLI・API で作成したロールは強い権限（`neon_superuser`）を持つため、ロールは SQL で作成する。
+   - psql の `\password` は Neon では使えない。また、パスワードなしで作成したロールは管理画面でパスワードをリセットできない。
+   - SQL に書いたパスワードは `pg_stat_statements` などに残るため、一時パスワードで作成し、管理画面のリセットで本物のパスワードに置き換える。
 
-   ```sql
-   CREATE ROLE jyogi_rooms_app LOGIN;
-   \password jyogi_rooms_app
-   ```
+   1. psql で管理者ロールとして接続し、ログインできない状態でロールを作成する（Neon の SQL Editor は実行履歴が残るため使わない）
+
+      ```bash
+      openssl rand -base64 24   # 一時パスワードを作る（すぐに無効にするため控えなくてよい）
+      docker run --rm -it postgres:17 psql "<Neon の管理者ロールの直接接続 URL>"
+      ```
+
+      ```sql
+      CREATE ROLE jyogi_rooms_app NOLOGIN PASSWORD '<一時パスワード>';
+      ```
+
+   2. Neon の管理画面で、プロジェクト `Jyogi-Rooms` → ブランチ `production` → Roles → `jyogi_rooms_app` のメニュー →「Reset password」を実行する。表示されたパスワードは手順3の Hyperdrive の作成にだけ使い、ファイルやチャットに残さない（必要になったら管理画面の「Connect」で再表示できる）。
+   3. psql でログインを許可する（Hyperdrive の作成時に接続確認が行われるため。テーブルへの権限はまだないので、この時点ではデータを読めない）
+
+      ```sql
+      ALTER ROLE jyogi_rooms_app LOGIN;
+      ```
 
    - このロールは、過去の入退室・開閉室の記録の書き換えや削除、学生証の紐付けの書き換え、Discord ID の変更などができない（`apps/server/scripts/sql/runtime-role.sql` のコメント参照）。
    - マイグレーション・バックアップ・事前確認は、引き続き管理者ロールで行う。
+   - パスワードを再発行する場合は、手順2と同じくリセットし、Hyperdrive の接続情報を更新する（`wrangler hyperdrive update`）。
 
 3. **Hyperdrive を作成する**（実行用ロール `jyogi_rooms_app` の、Neon の「Pooled connection」をオフにした直接接続の URL を使う）
 
@@ -87,13 +102,10 @@ ID やチャンネル ID は秘密情報ではないため `wrangler.jsonc` に�
 5. **Discord Developer Portal**（旧システムの Bot と同じアプリケーションを使う）
    - OAuth2 → Redirects に `https://rooms.jyogi.net/auth/callback` を追加する
    - Bot → Public Bot をオフにする（他のサーバーに Bot を追加できないようにする。V2 もじょぎのサーバー以外からのコマンドには応じない）
-   - Client ID・Client Secret・Public Key を控える
-   - じょぎサーバーの ID を控える（Discord の開発者モードでサーバーを右クリック →「IDをコピー」）
+   - Client Secret・Public Key を控える（Worker のシークレットとして、切り替え当日に設定する）
 
-6. **`wrangler.jsonc` の `vars` を設定し、コミットする**
-
-7. **GitHub の設定**（Settings → Secrets and variables → Actions）
-   - Secrets: `CLOUDFLARE_API_TOKEN`（権限: Workers Scripts の編集）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_BOT_TOKEN`、`DISCORD_CLIENT_ID`
+6. **GitHub の設定**（Settings → Secrets and variables → Actions）
+   - Secrets: `CLOUDFLARE_API_TOKEN`（権限: Workers Scripts の編集）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_BOT_TOKEN`
    - Environments に `production` を作る（必要であれば承認者を設定する）
    - Variables の `DEPLOY_ENABLED` は、切り替えが完了するまで設定しない
 
@@ -118,6 +130,9 @@ export DATABASE_URL=postgres://postgres:postgres@localhost:5432/rehearsal
 pnpm -C apps/server db:precheck --save backups/before.json
 pnpm -C apps/server db:migrate
 pnpm -C apps/server db:precheck --compare backups/before.json
+
+# 実行用ロールに権限を付与する（ロールはローカルに1回だけ作成する。「already exists」と表示された場合は作成済み）
+docker compose exec -T db psql -U postgres -c "CREATE ROLE jyogi_rooms_app NOLOGIN"
 docker compose exec -T db psql -U postgres -d rehearsal < apps/server/scripts/sql/runtime-role.sql
 ```
 
@@ -150,6 +165,9 @@ docker compose exec -T db psql -U postgres -d rehearsal < apps/server/scripts/sq
    docker run --rm -i postgres:17 psql "<Neon の管理者ロールの直接接続 URL>" < apps/server/scripts/sql/runtime-role.sql
    ```
 
+   権限の付与は1つのトランザクションで行い、エラーが表示された場合は何も変更されていない（最後に `COMMIT` と表示されれば完了）。
+   ロールが見つからない、またはロールに強い権限がある場合も、付与する前に中断する。原因を解消してから再実行する。
+
    以降、マイグレーションでテーブルや列を追加した場合は、`runtime-role.sql` を更新して再実行する（`apps/server/test/runtime-role.test.ts` が権限の過不足を検査する）。
 
 5. **デプロイする**
@@ -168,7 +186,7 @@ docker compose exec -T db psql -U postgres -d rehearsal < apps/server/scripts/sq
    - Workers の `jyogi-rooms` → 設定 → ドメインとルート で、カスタムドメイン `rooms.jyogi.net` を追加する
 7. **Discord Bot を切り替える**
    - Developer Portal の Interactions Endpoint URL を `https://rooms.jyogi.net/interactions` に変更する（保存時に疎通確認が行われる）
-   - `DISCORD_BOT_TOKEN=... DISCORD_CLIENT_ID=... pnpm -C apps/server bot:register` でコマンドを登録する
+   - `DISCORD_BOT_TOKEN=... pnpm -C apps/server bot:register` でコマンドを登録する
 8. **動作確認**
    - [ ] Discord でログインでき、過去の利用履歴・統計が表示される
    - [ ] 部室状況が正しい（旧システム停止時点の在室者・開室状態）

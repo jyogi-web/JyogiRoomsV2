@@ -1,11 +1,17 @@
 // スラッシュコマンドの定義を Discord に登録する（本番の Bot トークンが必要。通常は CI が実行する）
-//   DISCORD_BOT_TOKEN=... DISCORD_CLIENT_ID=... pnpm bot:register
+//   DISCORD_BOT_TOKEN=... pnpm bot:register
+// アプリケーション ID は wrangler.jsonc の DISCORD_CLIENT_ID を使う（環境変数 DISCORD_CLIENT_ID で上書きできる）
+import { readFileSync } from "node:fs";
 import { commandDefinitions } from "../src/bot/definitions.ts";
 
+const wranglerConfig = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
 const token = process.env.DISCORD_BOT_TOKEN;
-const clientId = process.env.DISCORD_CLIENT_ID;
+const clientId =
+  process.env.DISCORD_CLIENT_ID || /"DISCORD_CLIENT_ID":\s*"(\d+)"/.exec(wranglerConfig)?.[1];
 if (!token || !clientId) {
-  console.error("DISCORD_BOT_TOKEN と DISCORD_CLIENT_ID を環境変数で指定してください。");
+  console.error(
+    "環境変数 DISCORD_BOT_TOKEN と、wrangler.jsonc の DISCORD_CLIENT_ID を設定してください。",
+  );
   process.exit(1);
 }
 

@@ -1,8 +1,13 @@
--- V2 の Worker が実行時に使う PostgreSQL ロール（必要最小限の権限）
+-- V2 の Worker が実行時に使う PostgreSQL ロール（jyogi_rooms_app）に、必要最小限の権限を付与する
 --
--- 使い方（管理者ロールで実行する。何度実行しても同じ状態になる）
---   psql "<管理者の接続URL>" -f apps/server/scripts/sql/runtime-role.sql
---   psql "<管理者の接続URL>" -c "\password jyogi_rooms_app"   -- パスワードはファイルに書かず、対話的に設定する
+-- 使い方
+-- - ロールは先に作成しておく（docs/operations.md「初回の構築」の手順2）。
+--   Neon では、パスワードを SQL に残さないよう、一時パスワードで作成してから管理画面でリセットする。
+--   このファイルはロールを作成しない（パスワードのないロールは Neon の管理画面でリセットできないため）。
+-- - 管理者ロールで、psql から実行する（何度実行しても同じ状態になる）
+--     psql "<管理者の接続URL>" < apps/server/scripts/sql/runtime-role.sql
+-- - 全体を1つのトランザクションで実行する。途中でエラーが起きた場合は psql が止まり、何も変更されない。
+--   権限の取り消しと付け直しも同時に反映されるため、稼働中に再実行しても権限が一時的に欠けることはない。
 -- Hyperdrive にはこのロールの接続URLを設定する。マイグレーションは管理者ロールで行う。
 --
 -- 方針
@@ -16,10 +21,26 @@
 -- マイグレーションでテーブルや列を追加した場合は、このファイルを更新して再実行すること。
 -- apps/server/test/runtime-role.test.ts が、このロールで実際の処理を実行して権限の過不足を確認する。
 
+\set ON_ERROR_STOP on
+BEGIN;
+
+-- 前提の確認。満たさない場合はここで中断する
 DO $$
+DECLARE
+  app_role oid;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'jyogi_rooms_app') THEN
-    CREATE ROLE jyogi_rooms_app LOGIN;
+  SELECT oid INTO app_role FROM pg_roles WHERE rolname = 'jyogi_rooms_app';
+  IF app_role IS NULL THEN
+    RAISE EXCEPTION 'ロール jyogi_rooms_app がありません。docs/operations.md の手順で作成してください';
+  END IF;
+  -- Neon の管理画面などで作成したロールは neon_superuser に所属し、ここで付与する権限に関係なく
+  -- 全データを読み書きできてしまうため、強い属性やほかのロールへの所属があれば中断する
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE oid = app_role
+      AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+  ) OR EXISTS (SELECT 1 FROM pg_auth_members WHERE member = app_role) THEN
+    RAISE EXCEPTION 'ロール jyogi_rooms_app に強い権限があるか、ほかのロールに所属しています。SQL で作成し直してください';
   END IF;
   EXECUTE format('GRANT CONNECT ON DATABASE %I TO jyogi_rooms_app', current_database());
 END $$;
@@ -79,3 +100,5 @@ GRANT USAGE ON SEQUENCE
   scheduled_announcements_id_seq,
   app_updates_id_seq
 TO jyogi_rooms_app;
+
+COMMIT;
