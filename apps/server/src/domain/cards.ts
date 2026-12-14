@@ -331,6 +331,12 @@ async function processTouch(tx: Db, input: TouchInput & { cardUid: string }): Pr
     return { status: 200, response, events: result.events };
   }
 
+  // 期限切れの申請（入力された学籍番号を含む）を残さないよう、ここでも削除する
+  // （期限切れ直後は画面に「時間切れ」と表示できるよう、少し時間をおいてから削除する）
+  await tx
+    .delete(nfcRegistrationRequests)
+    .where(lt(nfcRegistrationRequests.expiresAt, new Date(input.now.getTime() - 10 * 60 * 1000)));
+
   // 未登録の学生証: この部室で受付中の登録申請のうち、学籍番号が一致するものに記録する
   const pendings = await tx
     .select()

@@ -86,6 +86,7 @@ ID やチャンネル ID は秘密情報ではないため `wrangler.jsonc` に�
 
 5. **Discord Developer Portal**（旧システムの Bot と同じアプリケーションを使う）
    - OAuth2 → Redirects に `https://rooms.jyogi.net/auth/callback` を追加する
+   - Bot → Public Bot をオフにする（他のサーバーに Bot を追加できないようにする。V2 もじょぎのサーバー以外からのコマンドには応じない）
    - Client ID・Client Secret・Public Key を控える
    - じょぎサーバーの ID を控える（Discord の開発者モードでサーバーを右クリック →「IDをコピー」）
 
