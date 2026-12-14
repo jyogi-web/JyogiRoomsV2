@@ -24,7 +24,7 @@ export async function readDevVars(): Promise<Record<string, string>> {
   const { readFileSync, existsSync } = await import("node:fs");
   const path = new URL("../.dev.vars", import.meta.url);
   if (!existsSync(path)) {
-    console.error(".dev.vars がありません。先に pnpm setup を実行してください。");
+    console.error(".dev.vars がありません。先に pnpm dev:setup を実行してください。");
     process.exit(1);
   }
   const vars: Record<string, string> = {};

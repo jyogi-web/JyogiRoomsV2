@@ -2,6 +2,7 @@
 import { zValidator } from "@hono/zod-validator";
 import type { Context, ErrorHandler } from "hono";
 import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
 import type { ZodType } from "zod";
 import { openDb } from "./db/client.ts";
 import { fetchGuildMember } from "./discord/rest.ts";
@@ -89,6 +90,13 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
 export const errorHandler: ErrorHandler<AppEnv> = (error, c) => {
   if (error instanceof AppError) {
     return c.json({ error: error.message }, error.status);
+  }
+  // Hono 標準のミドルウェア（CSRF 対策など）が返すエラー
+  if (error instanceof HTTPException) {
+    return c.json(
+      { error: error.status === 403 ? "この操作は許可されていません" : error.message },
+      error.status,
+    );
   }
   console.error("予期しないエラー", error);
   return c.json({ error: "サーバーでエラーが発生しました。時間をおいて再度お試しください" }, 500);

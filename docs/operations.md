@@ -1,0 +1,230 @@
+# 運用手順（本番環境）
+
+本番環境の構成、初回の構築、旧システムからの切り替え、障害時の復旧手順をまとめています。
+本番 DB には部員の滞在履歴・学生証の紐付け・個人情報が含まれるため、手順を飛ばさずに実施してください。
+
+## 1. 本番環境の構成
+
+| 対象 | 内容 |
+| --- | --- |
+| Worker `jyogi-rooms` | Web・API・Discord Bot・施錠アナウンス。カスタムドメイン `rooms.jyogi.net` |
+| PostgreSQL（Neon） | 旧システムから引き継いだ DB。Worker からは Hyperdrive 経由で接続する |
+| Hyperdrive | Worker と Neon の間の接続プール。**クエリのキャッシュは無効にする**（有効だと部室状況が最大60秒古くなるため） |
+| D1 `jyogi-view-logs` | 閲覧ログ。旧 `view-log-worker` が使っていたものを引き継ぐ |
+| KV | 施錠アナウンス設定のキャッシュ（Cron が毎分 DB に接続して Neon が休止できなくなるのを防ぐ） |
+| Cron Trigger | 毎分起動し、設定した時刻に施錠アナウンスを送る |
+
+### 設定値とシークレット
+
+| 名前 | 設定場所 | 内容 |
+| --- | --- | --- |
+| `hyperdrive[].id` | `apps/server/wrangler.jsonc` | Hyperdrive の ID |
+| `kv_namespaces[].id` | `apps/server/wrangler.jsonc` | KV の ID |
+| `d1_databases[].database_id` | `apps/server/wrangler.jsonc` | 閲覧ログ D1 の ID（旧 view-log-worker と同じ） |
+| `DISCORD_CLIENT_ID` | `wrangler.jsonc` の `vars` | Discord アプリケーションの ID |
+| `DISCORD_GUILD_ID` | `wrangler.jsonc` の `vars` | じょぎ Discord サーバーの ID |
+| `ANNOUNCE_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 予約・鍵・開閉室の通知と施錠アナウンスを送るチャンネル |
+| `ENTRY_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 入退室の通知を送るチャンネル |
+| `DISCORD_CLIENT_SECRET` | Worker のシークレット | OAuth2 のクライアントシークレット |
+| `DISCORD_BOT_TOKEN` | Worker のシークレット | Bot トークン（通知の送信・サーバー所属の確認） |
+| `DISCORD_PUBLIC_KEY` | Worker のシークレット | Interactions の署名検証用の公開鍵 |
+| `READER_API_KEY` | Worker のシークレット | 学生証リーダーの API キー（リーダーの `.env` の `API_KEY` と同じ値） |
+| `ADMIN_DISCORD_IDS` | Worker のシークレット | admin にする Discord ユーザーID（カンマ区切り）。ログイン時に admin になる |
+| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | GitHub の Secrets | CI からのデプロイ用 |
+| `DISCORD_BOT_TOKEN` / `DISCORD_CLIENT_ID` | GitHub の Secrets | CI からのスラッシュコマンド登録用 |
+| `DEPLOY_ENABLED` | GitHub の Variables | `true` にすると main への Push で自動デプロイする |
+
+Worker のシークレットは `pnpm -C apps/server exec wrangler secret put <名前>` で設定します。値をファイルやチャットに残さないでください。
+
+ID やチャンネル ID は秘密情報ではないため `wrangler.jsonc` に記載してリポジトリで管理します。
+
+## 2. 初回の構築
+
+切り替え当日より前に済ませておく作業です。旧システムには影響しません。
+
+1. **Cloudflare にログインする**
+
+   ```bash
+   pnpm -C apps/server exec wrangler login
+   pnpm -C apps/server exec wrangler whoami   # 対象のアカウントか確認する
+   ```
+
+2. **Hyperdrive を作成する**（Neon の管理画面で「Pooled connection」をオフにした直接接続の URL を使う）
+
+   ```bash
+   pnpm -C apps/server exec wrangler hyperdrive create jyogi-rooms \
+     --connection-string="<Neon の直接接続 URL>" --caching-disabled
+   ```
+
+   表示された ID を `wrangler.jsonc` の `hyperdrive[0].id` に設定する。
+
+3. **KV を作成する**
+
+   ```bash
+   pnpm -C apps/server exec wrangler kv namespace create CACHE
+   ```
+
+   表示された ID を `wrangler.jsonc` の `kv_namespaces[0].id` に設定する。
+
+4. **閲覧ログの D1 を確認する**（旧 view-log-worker のもの。ID は設定済み）
+
+   ```bash
+   pnpm -C apps/server exec wrangler d1 migrations list VIEW_LOGS_DB --remote
+   ```
+
+   「適用待ちのマイグレーションはない」と表示されることを確認する。
+
+5. **Discord Developer Portal**（旧システムの Bot と同じアプリケーションを使う）
+   - OAuth2 → Redirects に `https://rooms.jyogi.net/auth/callback` を追加する
+   - Client ID・Client Secret・Public Key を控える
+   - じょぎサーバーの ID を控える（Discord の開発者モードでサーバーを右クリック →「IDをコピー」）
+
+6. **`wrangler.jsonc` の `vars` を設定し、コミットする**
+
+7. **GitHub の設定**（Settings → Secrets and variables → Actions）
+   - Secrets: `CLOUDFLARE_API_TOKEN`（権限: Workers Scripts の編集）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_BOT_TOKEN`、`DISCORD_CLIENT_ID`
+   - Environments に `production` を作る（必要であれば承認者を設定する）
+   - Variables の `DEPLOY_ENABLED` は、切り替えが完了するまで設定しない
+
+## 3. 本番への切り替え
+
+### 3.1 リハーサル（切り替え前に必ず行う）
+
+本番 DB のコピーをローカルに作り、マイグレーションと動作を確認します。
+ダンプには個人情報が含まれるため、`backups/`（Git の管理外）に保存し、確認が終わったら削除してください。
+
+```bash
+# 本番 DB のダンプを取得する（読み取りのみ。PostgreSQL のバージョンに合わせたイメージを使う）
+mkdir -p backups
+docker run --rm postgres:17 pg_dump "<Neon の直接接続 URL>" -Fc > backups/rehearsal.dump
+
+# ローカルに復元する
+docker compose exec -T db psql -U postgres -c "DROP DATABASE IF EXISTS rehearsal" -c "CREATE DATABASE rehearsal"
+docker compose exec -T db pg_restore -U postgres -d rehearsal --no-owner < backups/rehearsal.dump
+
+# 事前確認 → マイグレーション → 事後確認
+export DATABASE_URL=postgres://postgres:postgres@localhost:5432/rehearsal
+pnpm -C apps/server db:precheck -- --save backups/before.json
+pnpm -C apps/server db:migrate
+pnpm -C apps/server db:precheck -- --compare backups/before.json
+```
+
+- 事前確認で「問題」が表示された場合は、マイグレーションが失敗するか、移行後に不整合が起きます。対応を決めるまで切り替えないでください。
+- 事後確認で、重要データ（入退室履歴・学生証の紐付け・鍵など）がすべて「一致」することを確認します。
+- `apps/server/wrangler.jsonc` の `localConnectionString` を一時的に `rehearsal` に変えて `pnpm dev` を起動すると、本番データのコピーで画面を確認できます（開発用ログインで既存ユーザーとしてログインし、履歴・統計・鍵・予約が旧システムと同じであることを確認する）。確認後は元に戻してください。
+
+### 3.2 切り替え当日
+
+1. Discord で、メンテナンスのため一時的に利用できなくなることを告知する。
+2. **旧システムを停止する**
+   - Raspberry Pi 上の Rails: `docker compose -f docker-compose.raspi.yml down`
+   - 旧リポジトリの GitHub Actions（Raspberry Pi・Bot へのデプロイ）を無効にする
+3. **バックアップを取得する**（旧システム停止後の最終状態）
+
+   ```bash
+   docker run --rm postgres:17 pg_dump "<Neon の直接接続 URL>" -Fc > backups/before-migration.dump
+   ```
+
+   あわせて Neon の管理画面で現在時刻を控えておく（ポイントインタイムリストアで戻す場合の基準）。
+4. **事前確認とマイグレーション**
+
+   ```bash
+   export DATABASE_URL="<Neon の直接接続 URL>"
+   pnpm -C apps/server db:precheck -- --save backups/before.json
+   pnpm -C apps/server db:migrate -- --production
+   pnpm -C apps/server db:precheck -- --compare backups/before.json
+   ```
+
+5. **デプロイする**
+
+   ```bash
+   pnpm -C apps/web build
+   pnpm -C apps/server exec wrangler deploy
+   ```
+
+   シークレット（1章の表）を設定していない場合は、ここで `wrangler secret put` で設定する。
+   `READER_API_KEY` を旧システムの `API_ACCESS_TOKEN` と同じ値にすると、リーダーの設定変更が不要になる。
+6. **ドメインを切り替える**
+   - Cloudflare Tunnel の公開ホスト名から `rooms.jyogi.net` を削除する
+   - Workers の `jyogi-rooms` → 設定 → ドメインとルート で、カスタムドメイン `rooms.jyogi.net` を追加する
+7. **Discord Bot を切り替える**
+   - Developer Portal の Interactions Endpoint URL を `https://rooms.jyogi.net/interactions` に変更する（保存時に疎通確認が行われる）
+   - `DISCORD_BOT_TOKEN=... DISCORD_CLIENT_ID=... pnpm -C apps/server bot:register` でコマンドを登録する
+8. **動作確認**
+   - [ ] Discord でログインでき、過去の利用履歴・統計が表示される
+   - [ ] 部室状況が正しい（旧システム停止時点の在室者・開室状態）
+   - [ ] 各部室のリーダーで学生証をタッチし、入室・退室できる（3部室すべて）
+   - [ ] Discord に入退室・開閉室の通知が届く
+   - [ ] Discord の `/status`、`/list`、`/key` が応答する
+   - [ ] 鍵の所持者・予約が旧システムと同じ
+9. GitHub の Variables に `DEPLOY_ENABLED=true` を設定し、以降は main への Push で自動デプロイされるようにする。
+10. 切り替え完了を告知する。
+
+旧システムのリソース（Rails・旧 Bot Worker・view-log-worker）は、すぐに削除せず1〜2週間残してから削除する。
+
+## 4. 切り戻し（旧システムに戻す）
+
+V2 のマイグレーションは既存のテーブル・列を変更しない追加のみのため、旧システムはマイグレーション後の DB でもそのまま動作します。
+
+1. Cloudflare Tunnel の公開ホスト名 `rooms.jyogi.net` を元に戻し、Workers のカスタムドメインを削除する
+2. Discord の Interactions Endpoint URL を旧 Bot Worker の URL に戻す
+3. 旧システムが参照する部室状況（`room_statuses`）を作り直す（V2 の稼働中の入退室を反映するため）
+
+   ```bash
+   docker run --rm -i postgres:17 psql "<Neon の直接接続 URL>" < apps/server/scripts/sql/rebuild-room-statuses.sql
+   ```
+
+4. Raspberry Pi 上の Rails を起動する
+5. GitHub の `DEPLOY_ENABLED` を削除する
+
+DB のデータ自体に問題がある場合は、Neon のポイントインタイムリストア、またはバックアップ（`pg_restore`）で復旧します。
+復旧すると、復旧時点より後に記録された入退室などは失われるため、必要な記録を先に確認してください。
+
+## 5. 日常の運用
+
+### デプロイ
+
+main に Push すると、CI（整形・lint・型検査・テスト・ビルド）が成功した後に自動でデプロイされます。
+デプロイ後に問題が見つかった場合は、Cloudflare の管理画面（Workers → デプロイ）から以前のバージョンに戻せます。
+
+### 本番 DB のマイグレーション
+
+自動デプロイでは DB を変更しません。スキーマを変更するコードを main に入れる前に、次の手順で適用します。
+
+1. バックアップを取得する（3.2 の手順3）
+2. `pnpm -C apps/server db:precheck -- --save backups/before.json`
+3. `pnpm -C apps/server db:migrate -- --production`
+4. `pnpm -C apps/server db:precheck -- --compare backups/before.json`
+5. コードを main に Push する
+
+列の削除・型の変更など、既存データに影響する変更は、プロジェクト責任者の承認を得てから行ってください。
+
+### ログ
+
+Cloudflare の管理画面 → Workers → `jyogi-rooms` → ログ で、エラーや Discord 通知の失敗を確認できます。
+
+### 学生証リーダーの交換・復旧
+
+リーダーは部室ごとに独立しているため、1台の故障は他の部室に影響しません。
+新しい Raspberry Pi には [JyogiRooms_raspi](https://github.com/jyogi-web/JyogiRooms_raspi) をセットアップし、`.env` に次の値を設定します。
+
+```
+API_URL=https://rooms.jyogi.net/api/rooms/<部室ID>/touch   # 第１部室=1、第２部室=2、第３部室=3
+API_KEY=<READER_API_KEY と同じ値>
+```
+
+### API キー・トークンの再発行
+
+- `READER_API_KEY`: `wrangler secret put READER_API_KEY` で変更し、3台のリーダーの `.env` を更新する（更新するまでそのリーダーは使えなくなる）
+- `DISCORD_BOT_TOKEN`: Developer Portal で再発行し、Worker のシークレットと GitHub の Secrets を更新する
+
+### 権限の管理
+
+- admin・manager は Web の管理画面でロールを変更できます（manager は admin を付与できません）。
+- 全員が admin でなくなった場合は、`ADMIN_DISCORD_IDS` に Discord ユーザーID を設定して、その人がログインし直すと admin になります。
+- Discord サーバーから退出した部員は、10分以内にログイン状態が無効になります。
+
+### 費用
+
+すべて無料枠の範囲で運用できる想定です（Workers: 1日10万リクエスト、Hyperdrive: 1日10万クエリ、D1・KV も無料枠内）。
+Neon は利用時間に応じた枠があるため、利用状況を定期的に確認してください。施錠アナウンスの Cron は KV のキャッシュを参照し、毎分 DB に接続しないようにしています。

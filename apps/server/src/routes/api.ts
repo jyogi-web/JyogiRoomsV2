@@ -196,7 +196,7 @@ export const apiRoutes = new Hono<AppEnv>()
       if (!range) {
         throw badRequest("日付の形式が正しくありません");
       }
-      const logs = await rooms.getVisitLogs(c.get("db"), {
+      const { entries, visits } = await rooms.getVisitLogs(c.get("db"), {
         dayStart: range.start,
         dayEnd: range.end,
         roomId: query.roomId,
@@ -204,12 +204,19 @@ export const apiRoutes = new Hono<AppEnv>()
       });
       return c.json({
         date,
-        logs: logs.map((l) => ({
+        logs: entries.map((l) => ({
           type: l.type,
           at: l.at,
           room: l.room,
           user: publicUser(l.user),
           source: l.source,
+        })),
+        visits: visits.map((v) => ({
+          room: v.room,
+          user: publicUser(v.user),
+          enteredAt: v.enteredAt,
+          exitedAt: v.exitedAt,
+          source: v.source,
         })),
       });
     },

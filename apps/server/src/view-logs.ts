@@ -78,7 +78,8 @@ export async function getViewLogStats(
     .all<{ category: string; count: number }>();
   const byDay = await db
     .prepare(
-      `SELECT substr(viewed_at, 1, 10) AS day, COUNT(*) AS count FROM view_logs
+      // 日本時間の日付で集計する（viewed_at は UTC の ISO 8601 文字列）
+      `SELECT date(viewed_at, '+9 hours') AS day, COUNT(*) AS count FROM view_logs
        WHERE viewed_at >= ?${cat ? " AND category = ?" : ""} GROUP BY day ORDER BY day DESC`,
     )
     .bind(since, ...binds)

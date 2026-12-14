@@ -1,7 +1,7 @@
 // 予約（現在の運用では第三部室のみ）
 // 時間帯の重複は DB の排他制約（reservations_no_overlap）でも禁止しているため、
 // 複数人が同時に同じ時間帯を予約しても重複した予約は成立しない。
-import { and, asc, eq, gt, gte, lt, ne } from "drizzle-orm";
+import { and, asc, eq, gt, gte, lt, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { reservations } from "../db/schema.ts";
 import {
@@ -164,14 +164,17 @@ export async function createReservation(
   args: { userId: number; input: ReservationInput; notifyKeyHolders: boolean; now: Date },
 ): Promise<ReservationEvent> {
   const period = toPeriod(args.input, args.now);
-  await assertNoOverlap(db, period);
   let id: number;
   try {
-    const [row] = await db
-      .insert(reservations)
-      .values({ ...period, userId: args.userId, createdAt: args.now, updatedAt: args.now })
-      .returning({ id: reservations.id });
-    id = row.id;
+    id = await db.transaction(async (tx) => {
+      await lockReservations(tx);
+      await assertNoOverlap(tx, period);
+      const [row] = await tx
+        .insert(reservations)
+        .values({ ...period, userId: args.userId, createdAt: args.now, updatedAt: args.now })
+        .returning({ id: reservations.id });
+      return row!.id;
+    });
   } catch (error) {
     rethrowOverlap(error);
   }
@@ -180,6 +183,15 @@ export async function createReservation(
     reservation: await findReservation(db, id),
     notifyKeyHolders: args.notifyKeyHolders,
   };
+}
+
+/**
+ * 予約の作成・変更を1件ずつ順番に処理する（トランザクション終了まで有効なロック）。
+ * 重複の確認から登録までの間に他の予約が割り込まないようにし、利用者に分かりやすいエラーを返すため。
+ * DB の排他制約は、このロックを使わない処理があった場合の最終的な防御として残している。
+ */
+async function lockReservations(tx: Db) {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('reservations'))`);
 }
 
 function assertCanManage(actor: Actor, reservation: Reservation) {
@@ -195,12 +207,15 @@ export async function updateReservation(
   const current = await findReservation(db, args.id);
   assertCanManage(args.actor, current);
   const period = toPeriod(args.input, args.now);
-  await assertNoOverlap(db, period, args.id);
   try {
-    await db
-      .update(reservations)
-      .set({ ...period, updatedAt: args.now })
-      .where(eq(reservations.id, args.id));
+    await db.transaction(async (tx) => {
+      await lockReservations(tx);
+      await assertNoOverlap(tx, period, args.id);
+      await tx
+        .update(reservations)
+        .set({ ...period, updatedAt: args.now })
+        .where(eq(reservations.id, args.id));
+    });
   } catch (error) {
     rethrowOverlap(error);
   }

@@ -207,12 +207,16 @@ describe("部室状況と履歴", () => {
     await touch(1, "A", jst("2026-12-13 23:30"));
     await touch(1, "A", jst("2026-12-14 00:30"));
 
-    const logs = await getVisitLogs(db, {
+    const { entries: logs, visits } = await getVisitLogs(db, {
       dayStart: jst("2026-12-14 00:00"),
       dayEnd: jst("2026-12-15 00:00"),
     });
     expect(logs.map((l) => l.type)).toEqual(["exit"]);
-    const prevDay = await getVisitLogs(db, {
+    // 滞在の記録には、日をまたいでも入室・退室の両方の時刻が含まれる
+    expect(visits).toMatchObject([
+      { enteredAt: jst("2026-12-13 23:30"), exitedAt: jst("2026-12-14 00:30"), source: "nfc" },
+    ]);
+    const { entries: prevDay } = await getVisitLogs(db, {
       dayStart: jst("2026-12-13 00:00"),
       dayEnd: jst("2026-12-14 00:00"),
     });

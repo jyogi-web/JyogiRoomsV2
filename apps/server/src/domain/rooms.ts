@@ -445,13 +445,25 @@ export interface VisitLogEntry {
   source: ExitSource | null;
 }
 
+/** 1回の滞在（入室から退室まで）。exitedAt が null なら在室中 */
+export interface VisitRecord {
+  room: RoomRef;
+  user: UserSummary;
+  enteredAt: Date;
+  exitedAt: Date | null;
+  /** 退室方法（退室済みのみ） */
+  source: ExitSource | null;
+}
+
 /**
- * 指定日（JST）の入退室履歴を、入室・退室ごとのエントリに分けて新しい順に返す
+ * 指定日（JST）に入室または退室した滞在を返す。
+ * - entries: 入室・退室ごとのエントリ（指定日の分のみ、新しい順）
+ * - visits: 滞在ごとの記録（日をまたぐ滞在も入室・退室の両方の時刻を含む、新しい順）
  */
 export async function getVisitLogs(
   db: Db,
   args: { dayStart: Date; dayEnd: Date; roomId?: number; userId?: number },
-): Promise<Array<VisitLogEntry>> {
+): Promise<{ entries: Array<VisitLogEntry>; visits: Array<VisitRecord> }> {
   const conditions = [
     sql`((${roomVisits.enteredAt} >= ${args.dayStart} and ${roomVisits.enteredAt} < ${args.dayEnd})
       or (${roomVisits.exitedAt} >= ${args.dayStart} and ${roomVisits.exitedAt} < ${args.dayEnd}))`,
@@ -479,9 +491,17 @@ export async function getVisitLogs(
   const inDay = (d: Date) => d >= args.dayStart && d < args.dayEnd;
 
   const entries: Array<VisitLogEntry> = [];
+  const visits: Array<VisitRecord> = [];
   for (const row of rows) {
     const room = roomMap.get(row.roomId)!;
     const user = usersById.get(row.userId)!;
+    visits.push({
+      room,
+      user,
+      enteredAt: row.enteredAt,
+      exitedAt: row.exitedAt,
+      source: row.exitedAt ? (row.source as ExitSource) : null,
+    });
     if (inDay(row.enteredAt)) {
       entries.push({ type: "enter", at: row.enteredAt, room, user, source: null });
     }
@@ -495,5 +515,8 @@ export async function getVisitLogs(
       });
     }
   }
-  return entries.sort((a, b) => b.at.getTime() - a.at.getTime());
+  return {
+    entries: entries.sort((a, b) => b.at.getTime() - a.at.getTime()),
+    visits: visits.sort((a, b) => b.enteredAt.getTime() - a.enteredAt.getTime()),
+  };
 }

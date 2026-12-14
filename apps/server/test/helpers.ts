@@ -63,17 +63,18 @@ export async function createUser(
   db: Db,
   options: { role?: Role; name?: string; cardUid?: string } = {},
 ): Promise<Actor & { name: string }> {
-  userSeq += 1;
+  // await の前に番号を確定させる（同時に作成しても重複しないように）
+  const seq = ++userSeq;
   const role = options.role ?? "member";
-  const name = options.name ?? `ユーザー${userSeq}`;
+  const name = options.name ?? `ユーザー${seq}`;
   const [roleRow] = await db
     .execute<{ id: number }>(sql`SELECT id FROM roles WHERE name = ${role}`)
     .then((r) => r.rows);
   const [user] = await db
     .insert(schema.users)
     .values({
-      discordId: `test-${userSeq}-${Date.now()}`,
-      username: `user${userSeq}`,
+      discordId: `test-${seq}-${Date.now()}`,
+      username: `user${seq}`,
       displayName: name,
       roleId: roleRow.id,
     })

@@ -137,7 +137,10 @@ export const adminRoutes = new Hono<AppEnv>()
   })
 
   .get("/announcement", async (c) =>
-    c.json({ announcement: await admin.getAnnouncement(c.get("db")) }),
+    c.json({
+      announcement: await admin.getAnnouncement(c.get("db")),
+      defaultMessage: admin.DEFAULT_ANNOUNCEMENT_MESSAGE,
+    }),
   )
   .patch(
     "/announcement",

@@ -15,9 +15,9 @@
     "db:migrate": "pnpm -C apps/server db:migrate",
     "db:seed": "pnpm -C apps/server db:seed",
     "db:reset": "pnpm -C apps/server db:reset",
-    "setup": "pnpm db:up && pnpm -C apps/server setup",
     "touch": "pnpm -C apps/server touch",
-    "bot": "pnpm -C apps/server bot"
+    "bot": "pnpm -C apps/server bot",
+    "dev:setup": "pnpm db:up && pnpm -C apps/server dev:setup"
   },
   "devDependencies": {
     "vite-plus": "catalog:"
