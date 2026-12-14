@@ -1,0 +1,20 @@
+# ローカル開発用の環境変数（pnpm setup で .dev.vars が自動作成される）
+# .dev.vars は Git に含めない。本番の秘密情報をここに書かないこと。
+
+# 開発用ログインなど、ローカル専用の機能を有効にする
+APP_ENV=development
+
+# 学生証リーダーの API キー（pnpm touch が使用する）
+READER_API_KEY=dev-reader-key
+
+# Discord Bot の署名検証用の鍵（pnpm setup が開発専用の鍵を自動生成する）
+DISCORD_PUBLIC_KEY=
+# 上の公開鍵に対応する秘密鍵（pnpm bot がリクエストへの署名に使う。Worker は使用しない）
+DEV_BOT_PRIVATE_KEY=
+
+# 以下は通常は空のままでよい。
+# 空の場合、Discord への通知は送信されず、送信内容がターミナルに表示される。
+DISCORD_BOT_TOKEN=
+DISCORD_CLIENT_SECRET=
+ANNOUNCE_CHANNEL_ID=
+ENTRY_CHANNEL_ID=

@@ -1,0 +1,35 @@
+{
+  "name": "jyogi-rooms",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp run -r --parallel dev",
+    "build": "vp run -r build",
+    "check": "vp check",
+    "fix": "vp check --fix",
+    "test": "vp run -r test",
+    "ready": "vp check && vp run -r test && vp run -r build",
+    "db:up": "docker compose up -d --wait db",
+    "db:down": "docker compose down",
+    "db:migrate": "pnpm -C apps/server db:migrate",
+    "db:seed": "pnpm -C apps/server db:seed",
+    "db:reset": "pnpm -C apps/server db:reset",
+    "setup": "pnpm db:up && pnpm -C apps/server setup",
+    "touch": "pnpm -C apps/server touch",
+    "bot": "pnpm -C apps/server bot"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.6.0",
+      "onFail": "download"
+    }
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

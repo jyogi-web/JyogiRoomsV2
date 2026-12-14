@@ -1,0 +1,54 @@
+// Cloudflare Workers の設定
+// 本番用の値（ID・チャンネルIDなど）は README「本番環境」を参照して設定する。
+// ローカル開発では .dev.vars の値が vars を上書きする（APP_ENV=development になる）。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jyogi-rooms",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Web アプリ（apps/web のビルド結果）を同じドメインで配信する
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/auth/*", "/interactions", "/health"],
+  },
+
+  // PostgreSQL（Neon）への接続。ローカルでは localConnectionString（docker compose の DB）を使う
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "00000000000000000000000000000000",
+      "localConnectionString": "postgres://postgres:postgres@localhost:5432/jyogi_rooms",
+    },
+  ],
+
+  // 閲覧ログ（旧 view-log-worker と同じ D1 データベースを引き継ぐ）
+  "d1_databases": [
+    {
+      "binding": "VIEW_LOGS_DB",
+      "database_name": "jyogi-view-logs",
+      "database_id": "762743c5-f9a0-41ce-b31d-978b9668b5e8",
+      "migrations_dir": "d1-migrations",
+    },
+  ],
+
+  // 施錠アナウンス設定のキャッシュ
+  "kv_namespaces": [{ "binding": "CACHE", "id": "00000000000000000000000000000000" }],
+
+  // 施錠アナウンス（毎分起動し、設定時刻と一致したら送信する）
+  "triggers": { "crons": ["* * * * *"] },
+
+  "vars": {
+    "APP_ENV": "production",
+    "DISCORD_CLIENT_ID": "",
+    "DISCORD_GUILD_ID": "",
+    "ANNOUNCE_CHANNEL_ID": "",
+    "ENTRY_CHANNEL_ID": "",
+    "NOTIFY_ROOM_ID": "3",
+  },
+
+  "observability": { "enabled": true },
+}

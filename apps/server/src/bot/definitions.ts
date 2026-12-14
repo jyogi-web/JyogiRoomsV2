@@ -1,0 +1,183 @@
+// スラッシュコマンドの定義（Discord に登録する内容）
+// 変更したら `pnpm bot:register` で Discord に登録する（本番は main への Push 時に CI が登録する）
+// https://discord.com/developers/docs/interactions/application-commands
+import { OptionType } from "./types.ts";
+
+const PUBLIC_OPTION = {
+  name: "public",
+  description: "チャンネル全体に表示する（falseにすると自分だけに表示）",
+  type: OptionType.BOOLEAN,
+  required: false,
+};
+
+const ROOM_CHOICES = [
+  { name: "1", value: "1" },
+  { name: "2", value: "2" },
+  { name: "3", value: "3" },
+];
+
+export const commandDefinitions = [
+  {
+    name: "list",
+    description: "今後の予約一覧を表示します",
+    options: [PUBLIC_OPTION],
+  },
+  {
+    name: "check",
+    description: "指定した日の予約を確認します",
+    options: [
+      {
+        name: "preset",
+        description: "日付プリセット",
+        type: OptionType.STRING,
+        required: false,
+        choices: [
+          { name: "今日 (Today)", value: "today" },
+          { name: "明日 (Tomorrow)", value: "tomorrow" },
+        ],
+      },
+      {
+        name: "date",
+        description: "日付指定 (例: 11/23, 2025/01/01)",
+        type: OptionType.STRING,
+        required: false,
+      },
+      PUBLIC_OPTION,
+    ],
+  },
+  {
+    name: "reserve",
+    description: "予約を新規作成します",
+    options: [
+      {
+        name: "date",
+        description: "日付 (例: 12/25, 2026/01/01, today)",
+        type: OptionType.STRING,
+        required: true,
+      },
+      {
+        name: "start",
+        description: "開始時刻 (例: 13:00, 13)",
+        type: OptionType.STRING,
+        required: true,
+      },
+      {
+        name: "end",
+        description: "終了時刻 (例: 14:00, 14)",
+        type: OptionType.STRING,
+        required: true,
+      },
+      { name: "purpose", description: "利用目的 (任意)", type: OptionType.STRING, required: false },
+      PUBLIC_OPTION,
+    ],
+  },
+  {
+    name: "key",
+    description: "各部室の鍵持ち一覧を表示します",
+    options: [
+      {
+        name: "room",
+        description: "部室番号（省略時は全部室を表示）",
+        type: OptionType.STRING,
+        required: false,
+        choices: ROOM_CHOICES,
+      },
+      PUBLIC_OPTION,
+    ],
+  },
+  {
+    name: "call",
+    description: "指定した部室の鍵持ちをメンションして通知します",
+    options: [
+      {
+        name: "room",
+        description: "部室番号（例: 1, 2, 3）",
+        type: OptionType.STRING,
+        required: true,
+        choices: ROOM_CHOICES,
+      },
+    ],
+  },
+  {
+    name: "help",
+    description: "コマンドの使い方を表示します",
+    options: [
+      {
+        name: "public",
+        description: "チャンネル全体に表示する（デフォルトは自分だけ）",
+        type: OptionType.BOOLEAN,
+        required: false,
+      },
+    ],
+  },
+  {
+    name: "status",
+    description: "部室の状況を確認します",
+    options: [
+      {
+        name: "room",
+        description: "部室番号（省略時は全部室を表示）",
+        type: OptionType.STRING,
+        required: false,
+        choices: ROOM_CHOICES,
+      },
+      PUBLIC_OPTION,
+    ],
+  },
+  {
+    name: "rank",
+    description: "部室の訪問回数・滞在時間ランキングを表示します",
+    options: [
+      {
+        name: "type",
+        description: "ランキングの種類",
+        type: OptionType.STRING,
+        required: false,
+        choices: [
+          { name: "訪問日数", value: "visits" },
+          { name: "滞在時間", value: "duration" },
+        ],
+      },
+      {
+        name: "period",
+        description: "期間",
+        type: OptionType.STRING,
+        required: false,
+        choices: [
+          { name: "今日", value: "today" },
+          { name: "今週", value: "week" },
+          { name: "今月", value: "month" },
+          { name: "半年間", value: "half_year" },
+          { name: "1年間", value: "year" },
+          { name: "全期間", value: "all" },
+        ],
+      },
+      {
+        name: "room",
+        description: "部室番号（省略時は全部室を表示）",
+        type: OptionType.STRING,
+        required: false,
+        choices: ROOM_CHOICES,
+      },
+      PUBLIC_OPTION,
+    ],
+  },
+  {
+    name: "me",
+    description: "自分の部室利用統計を表示します",
+    options: [
+      {
+        name: "room",
+        description: "部室番号（省略時は全部室を表示）",
+        type: OptionType.INTEGER,
+        required: false,
+        choices: [
+          { name: "1", value: 1 },
+          { name: "2", value: 2 },
+          { name: "3", value: 3 },
+        ],
+      },
+      PUBLIC_OPTION,
+    ],
+  },
+];

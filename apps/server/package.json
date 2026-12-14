@@ -1,0 +1,43 @@
+{
+  "name": "@jyogi-rooms/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./app": "./src/app.ts",
+    "./types": "./src/api-types.ts"
+  },
+  "scripts": {
+    "dev": "node -e \"require('fs').mkdirSync('../web/dist',{recursive:true})\" && wrangler dev --port 8787",
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "deploy": "wrangler deploy",
+    "test": "vp test",
+    "db:migrate": "node scripts/migrate.ts",
+    "db:seed": "node scripts/seed.ts",
+    "db:reset": "node scripts/reset.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:studio": "drizzle-kit studio",
+    "d1:migrate": "wrangler d1 migrations apply VIEW_LOGS_DB --local",
+    "touch": "node scripts/touch.ts",
+    "bot": "node scripts/bot.ts",
+    "bot:register": "node scripts/register-commands.ts",
+    "cf-typegen": "wrangler types --include-runtime false",
+    "setup": "node scripts/setup-dev-vars.ts && node scripts/reset.ts && wrangler d1 migrations apply VIEW_LOGS_DB --local"
+  },
+  "dependencies": {
+    "@hono/zod-validator": "catalog:",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "pg": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "drizzle-kit": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

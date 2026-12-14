@@ -1,0 +1,7 @@
+# 改行コードを LF に統一する（Windows / macOS / Linux の混在環境のため）
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.gif binary
+*.mp4 binary
+*.webp binary

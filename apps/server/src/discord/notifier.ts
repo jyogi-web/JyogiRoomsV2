@@ -1,0 +1,214 @@
+// Discord への通知（旧システムの DiscordNotifier と同じ文面・送信先）
+//
+// - 通知は操作が DB に確定した後に送る。送信に失敗しても操作は取り消さない
+// - Bot トークンや送信先が未設定の環境（ローカル開発など）では、送信内容をログに出すだけにする
+import type { Env } from "../env.ts";
+import type { KeyEvent } from "../domain/keys.ts";
+import type { ReservationEvent } from "../domain/reservations.ts";
+import type { ExitSource, RoomEvent, RoomRef } from "../domain/rooms.ts";
+import type { UserSummary } from "../domain/users.ts";
+import { toJstParts } from "../lib/time.ts";
+import { postChannelMessage } from "./rest.ts";
+
+export type NotificationEvent = RoomEvent | KeyEvent | ReservationEvent;
+
+export interface DiscordMessage {
+  content?: string;
+  embeds?: Array<{
+    title?: string;
+    description?: string;
+    color?: number;
+    timestamp?: string;
+  }>;
+  allowed_mentions?: { parse?: Array<string>; users?: Array<string> };
+}
+
+/** 送信先チャンネルとメッセージ */
+export interface OutgoingMessage {
+  channel: "announce" | "entry";
+  body: DiscordMessage;
+}
+
+const COLORS = { green: 0x00cc66, orange: 0xff9900, blue: 0x0099ff, red: 0xff3333 } as const;
+
+/** 部室番号ごとのカスタム絵文字（じょぎ Discord サーバーの絵文字） */
+const ROOM_EMOJIS: Record<string, string> = {
+  "322": "<:dai1:1225676713384607764>",
+  "321": "<:dai2:1225677193779216426>",
+  "224": "<:dai3:1363112241897017565>",
+};
+const ACTION_EMOJIS = {
+  room_opened: "<:ake:1225676720493822003>",
+  room_closed: "<:shime:1225676717478252736>",
+};
+
+const EXIT_SOURCE_LABELS: Record<Exclude<ExitSource, "forced">, string> = {
+  nfc: "NFCタッチ",
+  web: "Webアプリ",
+  room_close: "閉室時の一斉退室",
+};
+
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+export function mention(user: UserSummary) {
+  return user.discordId ? `<@${user.discordId}>` : user.displayName;
+}
+
+const roomLabel = (room: RoomRef) => `${room.name}（${room.roomNumber}）`;
+
+function formatDateTime(startAt: Date, endAt: Date) {
+  const s = toJstParts(startAt);
+  const e = toJstParts(endAt);
+  const hm = (p: { hour: number; minute: number }) =>
+    `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
+  return `${s.month}/${s.day}(${WEEKDAYS[s.weekday]}) ${hm(s)} ~ ${hm(e)}`;
+}
+
+function embed(title: string, description: string, color: number, now: Date): DiscordMessage {
+  return { embeds: [{ title, description, color, timestamp: now.toISOString() }] };
+}
+
+/**
+ * 出来事から送信するメッセージを組み立てる。
+ * keyHolders は予約作成時にメンションする鍵の所持者。
+ */
+export function buildMessages(
+  event: NotificationEvent,
+  options: { now: Date; keyHolders?: Array<UserSummary> },
+): Array<OutgoingMessage> {
+  const { now } = options;
+  switch (event.type) {
+    case "room_opened":
+    case "room_closed":
+      return [
+        {
+          channel: "announce",
+          body: {
+            content: `${ROOM_EMOJIS[event.room.roomNumber] ?? "🚪"} ${ACTION_EMOJIS[event.type]}`,
+          },
+        },
+      ];
+    case "room_entered":
+      return [
+        {
+          channel: "entry",
+          body: embed(
+            "🟢 入室しました",
+            `🚪 ${roomLabel(event.room)}\n👤 ${mention(event.user)}`,
+            COLORS.green,
+            now,
+          ),
+        },
+      ];
+    case "room_exited": {
+      const source =
+        event.source === "forced"
+          ? `${mention(event.exitedBy)}による代理退室`
+          : EXIT_SOURCE_LABELS[event.source];
+      return [
+        {
+          channel: "entry",
+          body: embed(
+            "🟠 退室しました",
+            `🚪 ${roomLabel(event.room)}\n👤 ${mention(event.user)}\n⏏️ ${source}`,
+            COLORS.orange,
+            now,
+          ),
+        },
+      ];
+    }
+    case "key_transferred":
+      return [
+        {
+          channel: "announce",
+          body: embed(
+            "🔑 鍵が譲渡されました",
+            `🚪 ${roomLabel(event.room)}\n${mention(event.from)} → ${mention(event.to)}`,
+            COLORS.blue,
+            now,
+          ),
+        },
+      ];
+    case "key_assigned":
+      return [
+        {
+          channel: "announce",
+          body: embed(
+            "🔑 鍵が割り当てられました",
+            `🚪 ${roomLabel(event.room)}\n${mention(event.to)} に割り当て`,
+            COLORS.green,
+            now,
+          ),
+        },
+      ];
+    case "key_unassigned":
+      return [
+        {
+          channel: "announce",
+          body: embed(
+            "🔑 鍵の割り当てが解除されました",
+            `🚪 ${roomLabel(event.room)}\n${mention(event.from)} の割り当てを解除`,
+            COLORS.orange,
+            now,
+          ),
+        },
+      ];
+    case "reservation_created":
+    case "reservation_updated":
+    case "reservation_destroyed": {
+      const titles = {
+        reservation_created: ["📅 予約が作成されました", COLORS.green],
+        reservation_updated: ["📝 予約が更新されました", COLORS.orange],
+        reservation_destroyed: ["🗑️ 予約が削除されました", COLORS.red],
+      } as const;
+      const [title, color] = titles[event.type];
+      const r = event.reservation;
+      const messages: Array<OutgoingMessage> = [
+        {
+          channel: "announce",
+          body: embed(
+            title,
+            `${mention(r.user)} の予約\n📅 ${formatDateTime(r.startAt, r.endAt)}\n📝 ${r.purpose || "なし"}`,
+            color,
+            now,
+          ),
+        },
+      ];
+      const holders = (options.keyHolders ?? []).filter((h) => h.discordId);
+      if (event.type === "reservation_created" && event.notifyKeyHolders && holders.length > 0) {
+        messages.push({
+          channel: "announce",
+          body: {
+            content: `🔑 ${holders.map(mention).join(" ")}\n上記の日時に部室を開けられる方はリアクションをお願いします！`,
+          },
+        });
+      }
+      return messages;
+    }
+  }
+}
+
+function channelIdOf(env: Env, channel: OutgoingMessage["channel"]) {
+  return channel === "entry"
+    ? env.ENTRY_CHANNEL_ID || env.ANNOUNCE_CHANNEL_ID
+    : env.ANNOUNCE_CHANNEL_ID;
+}
+
+/** メッセージを送信する。失敗してもログに残すだけで例外は投げない */
+export async function sendMessages(env: Env, messages: Array<OutgoingMessage>) {
+  for (const message of messages) {
+    const channelId = channelIdOf(env, message.channel);
+    if (!env.DISCORD_BOT_TOKEN || !channelId) {
+      console.info(
+        `[通知（未送信: Discord 未設定）] ${message.channel}`,
+        JSON.stringify(message.body),
+      );
+      continue;
+    }
+    try {
+      await postChannelMessage(env.DISCORD_BOT_TOKEN, channelId, message.body);
+    } catch (error) {
+      console.error("Discord への通知に失敗しました", error);
+    }
+  }
+}
