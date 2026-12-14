@@ -8,6 +8,10 @@ updates:
     groups:
       dependencies:
         patterns: ["*"]
+    ignore:
+      # Node.js の型定義は、実行環境（Node.js 24）に合わせるためメジャー更新しない
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 3
   - package-ecosystem: github-actions
     directory: /

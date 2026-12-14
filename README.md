@@ -230,6 +230,7 @@ Content-Type: application/json
 | --- | --- |
 | `pnpm dev` で DB に接続できない | Docker が起動しているか確認し、`pnpm db:up` を実行する |
 | ポート 5432 が使用中 | 他の PostgreSQL を停止する |
+| API が応答しない（`pnpm dev` は起動している） | 以前に起動した `pnpm dev` が残っている可能性がある。ターミナルをすべて閉じるか、ポート 8787 を使っているプロセスを終了してから起動し直す |
 | 画面が真っ白・古い画面が表示される | 同じポートを使う別のプロジェクトのキャッシュが残っている可能性があるため、ブラウザのシークレットウィンドウで開く |
 | サンプルデータに戻したい | `pnpm db:reset` |
 | `.dev.vars` を作り直したい | `apps/server/.dev.vars` を削除して `pnpm -C apps/server exec node scripts/setup-dev-vars.ts` |
