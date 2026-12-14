@@ -9,15 +9,9 @@ import * as rooms from "../domain/rooms.ts";
 import * as stats from "../domain/stats.ts";
 import { listAppUpdates } from "../domain/admin.ts";
 import type { UserSummary } from "../domain/users.ts";
-import {
-  canForceExit,
-  canViewAppUpdates,
-  isAdmin,
-  isAdminOrManager,
-  listUserSummaries,
-} from "../domain/users.ts";
+import { canForceExit, isAdmin, isAdminOrManager, listUserSummaries } from "../domain/users.ts";
 import type { AppEnv } from "../env.ts";
-import { badRequest, forbidden } from "../lib/errors.ts";
+import { badRequest } from "../lib/errors.ts";
 import { jstDateString, parseJstDate } from "../lib/time.ts";
 import { requireUser, validate } from "../middleware.ts";
 import { notifyAfterResponse } from "../notify.ts";
@@ -82,7 +76,6 @@ export const apiRoutes = new Hono<AppEnv>()
         admin: isAdmin(user),
         adminOrManager: isAdminOrManager(user),
         forceExit: canForceExit(user),
-        viewAppUpdates: canViewAppUpdates(user),
       },
       keyRoomIds,
       currentVisit: visit ? { roomId: visit.roomId, enteredAt: visit.enteredAt } : null,
@@ -379,11 +372,16 @@ export const apiRoutes = new Hono<AppEnv>()
   })
   .post(
     "/card/registrations",
-    validate("json", z.object({ roomId: z.number().int().positive() })),
+    validate(
+      "json",
+      z.object({ roomId: z.number().int().positive(), studentId: z.string().min(1).max(40) }),
+    ),
     async (c) => {
+      const body = c.req.valid("json");
       const registration = await cards.startRegistration(c.get("db"), {
         userId: c.get("user").id,
-        roomId: c.req.valid("json").roomId,
+        roomId: body.roomId,
+        studentId: body.studentId,
         now: new Date(),
       });
       return c.json({ registration }, 201);
@@ -463,8 +461,5 @@ export const apiRoutes = new Hono<AppEnv>()
 
   // ---------------------------------------------------------------- 更新情報
   .get("/app-updates", async (c) => {
-    if (!canViewAppUpdates(c.get("user"))) {
-      throw forbidden("管理者はアップデート情報を利用できません");
-    }
     return c.json({ appUpdates: await listAppUpdates(c.get("db")) });
   });

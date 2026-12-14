@@ -196,6 +196,13 @@ export const nfcRegistrationRequests = pgTable(
     userId: ref("user_id").notNull(),
     /** V2 で追加。学生証をかざす部室（この部室のリーダーでのみ受け付ける） */
     roomId: ref("room_id"),
+    /**
+     * V2 で追加。申請者が入力した学籍番号（正規化済み）。
+     * 読み取った学生証の学籍番号と一致した場合のみ受け付ける（他人の学生証の誤登録・情報の表示を防ぐ）
+     */
+    expectedStudentId: varchar("expected_student_id"),
+    /** V2 で追加。学籍番号が一致しないカードが読み取られた最後の日時（誰のカードかは記録しない） */
+    rejectedAt: datetime("rejected_at"),
     ...timestamps,
   },
   (t) => [

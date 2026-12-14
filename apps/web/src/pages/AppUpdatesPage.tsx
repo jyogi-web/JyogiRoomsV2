@@ -8,8 +8,6 @@ export function AppUpdatesPage() {
   const query = useQuery({
     queryKey: ["app-updates"],
     queryFn: () => call(api.api["app-updates"].$get()),
-    // 管理者には 403（権限なし）が返る。再試行しても結果は変わらないので、すぐエラーを表示する
-    retry: false,
   });
 
   return (

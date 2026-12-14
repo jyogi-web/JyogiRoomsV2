@@ -1,15 +1,24 @@
 // 学生証（NFCカード）の登録と、学生証リーダーからのタッチ処理
 //
 // 登録の流れ
-// 1. Web で部室を選んで登録を開始する（その部室のリーダーで2分間だけ受け付ける）
-// 2. その部室のリーダーに未登録の学生証をかざすと、申請に読み取り結果が記録される
-// 3. Web で読み取り結果（学籍番号・氏名）を確認し、本人のものであれば確定する
-// 登録申請は部室ごとに同時に1件までとし、別の部室・別の利用者の操作で
-// 意図しない学生証が登録されないようにしている。
-import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
+// 1. Web で部室を選び、自分の学籍番号を入力して登録を開始する（その部室のリーダーで2分間だけ受け付ける）
+// 2. その部室のリーダーに未登録の学生証をかざすと、学籍番号が一致する申請にだけ読み取り結果が記録される
+// 3. Web で読み取り結果を確認して確定する
+//
+// 学籍番号で照合するため、同じ部室で別の人が未登録のカードをかざしても、
+// その人の学籍番号・氏名が申請者に表示されることも、誤って登録されることもない。
+// 一致しないカードが読み取られた場合は、誰のカードかは記録せず、その日時だけを記録して申請者に知らせる。
+// リーダーとの通信内容（API）は旧システムから変更していない。
+import { and, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { nfcCards, nfcRegistrationRequests, readerRequests, rooms } from "../db/schema.ts";
-import { PG_UNIQUE_VIOLATION, notFound, pgErrorCode, unprocessable } from "../lib/errors.ts";
+import {
+  PG_UNIQUE_VIOLATION,
+  badRequest,
+  notFound,
+  pgErrorCode,
+  unprocessable,
+} from "../lib/errors.ts";
 import { DAY_MS, toJstIso } from "../lib/time.ts";
 import type { RoomEvent } from "./rooms.ts";
 import { toggleByCard } from "./rooms.ts";
@@ -53,6 +62,16 @@ export async function deleteCardOf(db: Db, userId: number) {
 
 export type RegistrationState = "waiting" | "read" | "expired";
 
+/**
+ * 学籍番号を比較用に正規化する（全角→半角、大文字→小文字、空白・ハイフンを除去）。
+ * 学籍番号として扱えない値は null
+ */
+export function normalizeStudentId(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const normalized = value.normalize("NFKC").toLowerCase().replace(/[\s-]/g, "");
+  return /^[0-9a-z]{4,20}$/.test(normalized) ? normalized : null;
+}
+
 function toRegistration(row: typeof nfcRegistrationRequests.$inferSelect, now: Date) {
   const state: RegistrationState =
     row.expiresAt <= now ? "expired" : row.cardUid ? "read" : "waiting";
@@ -61,23 +80,25 @@ function toRegistration(row: typeof nfcRegistrationRequests.$inferSelect, now: D
     roomId: row.roomId,
     state,
     expiresAt: row.expiresAt,
+    /** 読み取った学生証の情報（申請者が入力した学籍番号と一致した場合のみ記録される） */
     studentId: row.studentId,
     studentName: row.studentName,
+    /** 学籍番号が一致しないカードが最後に読み取られた日時 */
+    rejectedAt: row.rejectedAt,
   };
 }
 
 export async function startRegistration(
   db: Db,
-  args: { userId: number; roomId: number; now: Date },
+  args: { userId: number; roomId: number; studentId: string; now: Date },
 ) {
   const { userId, roomId, now } = args;
+  const expectedStudentId = normalizeStudentId(args.studentId);
+  if (!expectedStudentId) {
+    throw badRequest("学籍番号を正しく入力してください");
+  }
   return db.transaction(async (tx) => {
-    // 同じ部室への同時申請を直列化する
-    const [room] = await tx
-      .select({ id: rooms.id })
-      .from(rooms)
-      .where(eq(rooms.id, roomId))
-      .for("update");
+    const [room] = await tx.select({ id: rooms.id }).from(rooms).where(eq(rooms.id, roomId));
     if (!room) {
       throw notFound("部室が見つかりません");
     }
@@ -86,25 +107,16 @@ export async function startRegistration(
       throw unprocessable("既に学生証が登録されています");
     }
 
-    // 期限切れの申請と、本人の古い申請を削除する
+    // 期限切れの申請（学籍番号を含む）と、本人の古い申請を削除する
     await tx.delete(nfcRegistrationRequests).where(lt(nfcRegistrationRequests.expiresAt, now));
     await tx.delete(nfcRegistrationRequests).where(eq(nfcRegistrationRequests.userId, userId));
-
-    const [pending] = await tx
-      .select({ id: nfcRegistrationRequests.id })
-      .from(nfcRegistrationRequests)
-      .where(
-        and(eq(nfcRegistrationRequests.roomId, roomId), gt(nfcRegistrationRequests.expiresAt, now)),
-      );
-    if (pending) {
-      throw unprocessable("この部室では他の部員が登録中です。しばらく待ってから再度お試しください");
-    }
 
     const [created] = await tx
       .insert(nfcRegistrationRequests)
       .values({
         userId,
         roomId,
+        expectedStudentId,
         expiresAt: new Date(now.getTime() + REGISTRATION_TTL_MS),
         createdAt: now,
         updatedAt: now,
@@ -209,16 +221,21 @@ export type TouchResponse =
       timestamp: string;
     };
 
+/** タッチの処理結果。422 はリーダーにエラーメッセージを表示させる（旧システムと同じ形式） */
+export type TouchResult =
+  | { status: 200; response: TouchResponse; events: Array<RoomEvent> }
+  | { status: 422; response: { error: string }; events: Array<RoomEvent> };
+
 /**
  * 学生証のタッチを処理する。
  * - 登録済みの学生証: 入室 / 退室 / 移動
- * - 未登録の学生証: その部室で登録申請中であれば読み取り結果を記録、なければエラー
+ * - 未登録の学生証: その部室で学籍番号が一致する登録申請があれば読み取り結果を記録、なければエラー
  * requestKey が同じリクエストが再送された場合は、処理を繰り返さず最初の結果を返す。
  */
 export async function handleTouch(
   db: Db,
   input: TouchInput,
-): Promise<{ response: TouchResponse; events: Array<RoomEvent>; replayed: boolean }> {
+): Promise<TouchResult & { replayed: boolean }> {
   const cardUid = input.cardUid.trim();
   if (!cardUid) {
     throw unprocessable("card_uid がありません");
@@ -253,7 +270,7 @@ export async function handleTouch(
     if (input.requestKey) {
       await tx
         .update(readerRequests)
-        .set({ responseStatus: 200, responseBody: processed.response })
+        .set({ responseStatus: processed.status, responseBody: processed.response })
         .where(
           and(
             eq(readerRequests.roomId, input.roomId),
@@ -269,11 +286,12 @@ export async function handleTouch(
   });
 
   if (!result.replay) {
-    return { response: result.response, events: result.events, replayed: false };
+    const { replay: _replay, ...processed } = result;
+    return { ...processed, replayed: false };
   }
 
   const [stored] = await db
-    .select({ responseBody: readerRequests.responseBody })
+    .select({ status: readerRequests.responseStatus, responseBody: readerRequests.responseBody })
     .from(readerRequests)
     .where(
       and(
@@ -281,10 +299,17 @@ export async function handleTouch(
         eq(readerRequests.requestKey, input.requestKey!),
       ),
     );
-  return { response: stored.responseBody as TouchResponse, events: [], replayed: true };
+  return stored.status === 422
+    ? {
+        status: 422,
+        response: stored.responseBody as { error: string },
+        events: [],
+        replayed: true,
+      }
+    : { status: 200, response: stored.responseBody as TouchResponse, events: [], replayed: true };
 }
 
-async function processTouch(tx: Db, input: TouchInput & { cardUid: string }) {
+async function processTouch(tx: Db, input: TouchInput & { cardUid: string }): Promise<TouchResult> {
   const timestamp = toJstIso(input.now);
   const [card] = await tx
     .select({ userId: nfcCards.userId })
@@ -303,11 +328,11 @@ async function processTouch(tx: Db, input: TouchInput & { cardUid: string }) {
       room: { id: result.room.id, name: result.room.name },
       timestamp,
     };
-    return { response, events: result.events };
+    return { status: 200, response, events: result.events };
   }
 
-  // 未登録の学生証: この部室で受付中の登録申請に記録する
-  const [pending] = await tx
+  // 未登録の学生証: この部室で受付中の登録申請のうち、学籍番号が一致するものに記録する
+  const pendings = await tx
     .select()
     .from(nfcRegistrationRequests)
     .where(
@@ -317,31 +342,49 @@ async function processTouch(tx: Db, input: TouchInput & { cardUid: string }) {
         gt(nfcRegistrationRequests.expiresAt, input.now),
       ),
     )
-    .orderBy(nfcRegistrationRequests.createdAt)
-    .limit(1)
     .for("update");
-  if (!pending) {
-    throw unprocessable("未登録のカードです");
+  const readStudentId = normalizeStudentId(input.studentId);
+  const matched = readStudentId
+    ? pendings.filter((p) => p.expectedStudentId === readStudentId)
+    : [];
+
+  // 一致する申請がちょうど1件のときだけ受け付ける
+  // （同じ学籍番号の申請が複数ある場合は、どちらの申請か判断できないため受け付けない）
+  if (matched.length !== 1) {
+    if (pendings.length > 0) {
+      // 申請者には「一致しないカードが読み取られた」ことだけを知らせる（カードの情報は記録しない）
+      await tx
+        .update(nfcRegistrationRequests)
+        .set({ rejectedAt: input.now, updatedAt: input.now })
+        .where(
+          inArray(
+            nfcRegistrationRequests.id,
+            pendings.map((p) => p.id),
+          ),
+        );
+    }
+    return { status: 422, response: { error: "未登録のカードです" }, events: [] };
   }
 
+  const request = matched[0]!;
   await tx
     .update(nfcRegistrationRequests)
     .set({
       cardUid: input.cardUid,
-      studentId: input.studentId || null,
-      studentName: input.studentName || null,
+      studentId: input.studentId?.trim() || null,
+      studentName: input.studentName?.trim() || null,
       updatedAt: input.now,
     })
-    .where(eq(nfcRegistrationRequests.id, pending.id));
+    .where(eq(nfcRegistrationRequests.id, request.id));
 
-  const user = await findUserById(tx, pending.userId);
+  const user = await findUserById(tx, request.userId);
   const response: TouchResponse = {
     action: "registration",
-    user: { id: pending.userId, display_name: user ? displayNameOf(user) : "" },
+    user: { id: request.userId, display_name: user ? displayNameOf(user) : "" },
     card_uid: input.cardUid,
     timestamp,
   };
-  return { response, events: [] as Array<RoomEvent> };
+  return { status: 200, response, events: [] };
 }
 
 /** 管理画面用: 登録済みの学生証一覧 */

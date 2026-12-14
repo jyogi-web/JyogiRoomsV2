@@ -16,6 +16,7 @@ import {
   revokeAllSessionsOf,
   setSessionCookie,
 } from "./auth/session.ts";
+import { logError } from "./lib/log.ts";
 
 /** Discord サーバーへの所属を確認し直す間隔 */
 const MEMBERSHIP_CHECK_INTERVAL_MS = 10 * 60 * 1000;
@@ -26,7 +27,7 @@ export const withDb = createMiddleware<AppEnv>(async (c, next) => {
   try {
     connection = await openDb(c.env.HYPERDRIVE.connectionString);
   } catch (error) {
-    console.error("DB への接続に失敗しました", error);
+    logError("DB への接続に失敗しました", error);
     throw new AppError(503, "データベースに接続できません。しばらくしてから再度お試しください");
   }
   c.set("db", connection.db);
@@ -79,7 +80,7 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
         throw error;
       }
       // Discord の障害時は、前回確認した情報のまま利用を続ける
-      console.warn("Discord サーバーへの所属確認に失敗しました", error);
+      logError("Discord サーバーへの所属確認に失敗しました", error);
     }
   }
 
@@ -98,7 +99,7 @@ export const errorHandler: ErrorHandler<AppEnv> = (error, c) => {
       error.status,
     );
   }
-  console.error("予期しないエラー", error);
+  logError("予期しないエラー", error);
   return c.json({ error: "サーバーでエラーが発生しました。時間をおいて再度お試しください" }, 500);
 };
 

@@ -19,10 +19,10 @@
 | 名前 | 設定場所 | 内容 |
 | --- | --- | --- |
 | `hyperdrive[].id` | `apps/server/wrangler.jsonc` | Hyperdrive の ID |
-| `kv_namespaces[].id` | `apps/server/wrangler.jsonc` | KV の ID |
+| `kv_namespaces[].id` | `apps/server/wrangler.jsonc` | KV（`JYOGI_ROOMS_CACHE`）の ID。設定済み |
 | `d1_databases[].database_id` | `apps/server/wrangler.jsonc` | 閲覧ログ D1 の ID（旧 view-log-worker と同じ） |
 | `DISCORD_CLIENT_ID` | `wrangler.jsonc` の `vars` | Discord アプリケーションの ID |
-| `DISCORD_GUILD_ID` | `wrangler.jsonc` の `vars` | じょぎ Discord サーバーの ID |
+| `DISCORD_GUILD_ID` | `wrangler.jsonc` の `vars` | じょぎ Discord サーバーの ID。設定済み |
 | `ANNOUNCE_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 予約・鍵・開閉室の通知と施錠アナウンスを送るチャンネル |
 | `ENTRY_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 入退室の通知を送るチャンネル |
 | `DISCORD_CLIENT_SECRET` | Worker のシークレット | OAuth2 のクライアントシークレット |
@@ -49,22 +49,32 @@ ID やチャンネル ID は秘密情報ではないため `wrangler.jsonc` に�
    pnpm -C apps/server exec wrangler whoami   # 対象のアカウントか確認する
    ```
 
-2. **Hyperdrive を作成する**（Neon の管理画面で「Pooled connection」をオフにした直接接続の URL を使う）
+2. **実行用の DB ロールを作成する**（Worker が使う、権限を必要最小限に絞ったロール）
+
+   ここではロールの作成とパスワードの設定だけを行い、テーブルへの権限は切り替え当日のマイグレーション後に付与する（V2 で追加するテーブルが必要なため。3.2 の手順4）。
+   Neon の管理画面で作成したロールには強い権限（`neon_superuser`）が付くため、SQL で作成する。
+
+   ```bash
+   docker run --rm -it postgres:17 psql "<Neon の管理者ロールの直接接続 URL>"
+   ```
+
+   ```sql
+   CREATE ROLE jyogi_rooms_app LOGIN;
+   \password jyogi_rooms_app
+   ```
+
+   - このロールは、過去の入退室・開閉室の記録の書き換えや削除、学生証の紐付けの書き換え、Discord ID の変更などができない（`apps/server/scripts/sql/runtime-role.sql` のコメント参照）。
+   - マイグレーション・バックアップ・事前確認は、引き続き管理者ロールで行う。
+
+3. **Hyperdrive を作成する**（実行用ロール `jyogi_rooms_app` の、Neon の「Pooled connection」をオフにした直接接続の URL を使う）
 
    ```bash
    pnpm -C apps/server exec wrangler hyperdrive create jyogi-rooms \
-     --connection-string="<Neon の直接接続 URL>" --caching-disabled
+     --connection-string="<jyogi_rooms_app の直接接続 URL>" --caching-disabled
    ```
 
    表示された ID を `wrangler.jsonc` の `hyperdrive[0].id` に設定する。
-
-3. **KV を作成する**
-
-   ```bash
-   pnpm -C apps/server exec wrangler kv namespace create CACHE
-   ```
-
-   表示された ID を `wrangler.jsonc` の `kv_namespaces[0].id` に設定する。
+   クエリのキャッシュは無効にする（有効にすると、入退室の直後でも最大60秒古い部室状況が表示されるため）。
 
 4. **閲覧ログの D1 を確認する**（旧 view-log-worker のもの。ID は設定済み）
 
@@ -104,9 +114,10 @@ docker compose exec -T db pg_restore -U postgres -d rehearsal --no-owner < backu
 
 # 事前確認 → マイグレーション → 事後確認
 export DATABASE_URL=postgres://postgres:postgres@localhost:5432/rehearsal
-pnpm -C apps/server db:precheck -- --save backups/before.json
+pnpm -C apps/server db:precheck --save backups/before.json
 pnpm -C apps/server db:migrate
-pnpm -C apps/server db:precheck -- --compare backups/before.json
+pnpm -C apps/server db:precheck --compare backups/before.json
+docker compose exec -T db psql -U postgres -d rehearsal < apps/server/scripts/sql/runtime-role.sql
 ```
 
 - 事前確認で「問題」が表示された場合は、マイグレーションが失敗するか、移行後に不整合が起きます。対応を決めるまで切り替えないでください。
@@ -130,10 +141,15 @@ pnpm -C apps/server db:precheck -- --compare backups/before.json
 
    ```bash
    export DATABASE_URL="<Neon の直接接続 URL>"
-   pnpm -C apps/server db:precheck -- --save backups/before.json
-   pnpm -C apps/server db:migrate -- --production
-   pnpm -C apps/server db:precheck -- --compare backups/before.json
+   pnpm -C apps/server db:precheck --save backups/before.json
+   pnpm -C apps/server db:migrate --production
+   pnpm -C apps/server db:precheck --compare backups/before.json
+
+   # 実行用ロールに権限を付与する（何度実行しても同じ結果になる）
+   docker run --rm -i postgres:17 psql "<Neon の管理者ロールの直接接続 URL>" < apps/server/scripts/sql/runtime-role.sql
    ```
+
+   以降、マイグレーションでテーブルや列を追加した場合は、`runtime-role.sql` を更新して再実行する（`apps/server/test/runtime-role.test.ts` が権限の過不足を検査する）。
 
 5. **デプロイする**
 
@@ -143,7 +159,9 @@ pnpm -C apps/server db:precheck -- --compare backups/before.json
    ```
 
    シークレット（1章の表）を設定していない場合は、ここで `wrangler secret put` で設定する。
-   `READER_API_KEY` を旧システムの `API_ACCESS_TOKEN` と同じ値にすると、リーダーの設定変更が不要になる。
+   - `READER_API_KEY` を旧システムの `API_ACCESS_TOKEN` と同じ値にすると、リーダーの設定変更が不要になる。キーを交換する場合は、新しいキーを設定し、3台のリーダーの `.env` の `API_KEY` も同時に更新する。
+   - 旧システムの `API_ACCESS_TOKEN` は旧 Bot Worker（`jyogi-rooms-bot`）も使っているが、V2 では Bot が Worker に統合されているため不要になる。旧 Bot Worker は切り替え後に停止する。
+   - 実行用 DB ロールと Hyperdrive は、この時点までに作成しておく（2章の手順2・3）。
 6. **ドメインを切り替える**
    - Cloudflare Tunnel の公開ホスト名から `rooms.jyogi.net` を削除する
    - Workers の `jyogi-rooms` → 設定 → ドメインとルート で、カスタムドメイン `rooms.jyogi.net` を追加する
@@ -192,9 +210,9 @@ main に Push すると、CI（整形・lint・型検査・テスト・ビルド
 自動デプロイでは DB を変更しません。スキーマを変更するコードを main に入れる前に、次の手順で適用します。
 
 1. バックアップを取得する（3.2 の手順3）
-2. `pnpm -C apps/server db:precheck -- --save backups/before.json`
-3. `pnpm -C apps/server db:migrate -- --production`
-4. `pnpm -C apps/server db:precheck -- --compare backups/before.json`
+2. `pnpm -C apps/server db:precheck --save backups/before.json`
+3. `pnpm -C apps/server db:migrate --production`
+4. `pnpm -C apps/server db:precheck --compare backups/before.json`
 5. コードを main に Push する
 
 列の削除・型の変更など、既存データに影響する変更は、プロジェクト責任者の承認を得てから行ってください。
@@ -227,4 +245,11 @@ API_KEY=<READER_API_KEY と同じ値>
 ### 費用
 
 すべて無料枠の範囲で運用できる想定です（Workers: 1日10万リクエスト、Hyperdrive: 1日10万クエリ、D1・KV も無料枠内）。
-Neon は利用時間に応じた枠があるため、利用状況を定期的に確認してください。施錠アナウンスの Cron は KV のキャッシュを参照し、毎分 DB に接続しないようにしています。
+Neon の Free プランは月 100 CU-hours で、5分間クエリがないと自動停止します。常に DB が稼働し続けないよう、次のようにしています。
+
+- 施錠アナウンスの Cron（毎分）は KV にキャッシュした設定を参照し、DB には問い合わせない
+- Web の部室状況の自動更新は、画面を操作している間だけ行う（5分間操作がないと止まる）
+- Hyperdrive のクエリキャッシュは無効だが、接続を保持しているだけでは Neon は停止を妨げられない（Neon はクエリの有無で判定する）
+
+定期的に DB へ問い合わせる処理（ポーリングや Cron）を追加する場合は、この点に注意してください。
+切り替え後しばらくは、Neon の管理画面で Compute の稼働時間が想定どおり（部室の利用時間帯だけ稼働している）か確認してください。

@@ -26,8 +26,6 @@ export const isAdminOrManager = (actor: Actor) =>
   actor.role === "admin" || actor.role === "manager";
 /** 代理退室ができる（admin / manager / observer） */
 export const canForceExit = (actor: Actor) => isAdminOrManager(actor) || actor.role === "observer";
-/** 旧システムの仕様: manager は更新情報ページを利用できない */
-export const canViewAppUpdates = (actor: Actor) => actor.role !== "manager";
 
 export function toRole(name: string | null | undefined): Role | null {
   return ROLES.includes(name as Role) ? (name as Role) : null;

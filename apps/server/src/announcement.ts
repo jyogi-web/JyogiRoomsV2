@@ -9,6 +9,7 @@ import { openDb } from "./db/client.ts";
 import { sendMessages } from "./discord/notifier.ts";
 import type { Env } from "./env.ts";
 import { toJstParts } from "./lib/time.ts";
+import { logError } from "./lib/log.ts";
 
 const CACHE_KEY = "scheduled-announcement";
 
@@ -16,7 +17,7 @@ export async function syncAnnouncementCache(env: Env, value: Announcement) {
   try {
     await env.CACHE?.put(CACHE_KEY, JSON.stringify(value));
   } catch (error) {
-    console.error("施錠アナウンス設定のキャッシュ更新に失敗しました", error);
+    logError("施錠アナウンス設定のキャッシュ更新に失敗しました", error);
   }
 }
 
@@ -46,5 +47,14 @@ export async function runScheduledAnnouncement(env: Env, scheduledTime: Date) {
   if (now.hour !== announcement.hour || now.minute !== announcement.minute) {
     return;
   }
-  await sendMessages(env, [{ channel: "announce", body: { content: announcement.message } }]);
+  // 施錠アナウンスは管理者が書く文面のため、ロールや @everyone へのメンションも有効にする
+  await sendMessages(env, [
+    {
+      channel: "announce",
+      body: {
+        content: announcement.message,
+        allowed_mentions: { parse: ["users", "roles", "everyone"] },
+      },
+    },
+  ]);
 }

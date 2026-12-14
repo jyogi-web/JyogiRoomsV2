@@ -24,12 +24,29 @@ import { adminDiscordIds, isDevelopment } from "../env.ts";
 import { forbidden, notFound } from "../lib/errors.ts";
 import { validate } from "../middleware.ts";
 import { publicUser } from "./api.ts";
+import { logError } from "../lib/log.ts";
 
 const STATE_COOKIE = "jr_oauth_state";
 
 /** ログイン後の遷移先として許可するのは同じサイト内のパスのみ（オープンリダイレクト対策） */
 export function safeReturnTo(value: string | undefined | null) {
   if (!value || value.length > 1024) {
+    return "/";
+  }
+  // 制御文字（タブ・改行など）はブラウザが URL から取り除くため、"/\t/evil.example" が "//evil.example" になる
+  // oxlint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    return "/";
+  }
+  // 同じサイト内のパスとして解釈できることを確認する
+  const base = "https://rooms.invalid";
+  let parsed: URL;
+  try {
+    parsed = new URL(value, base);
+  } catch {
+    return "/";
+  }
+  if (parsed.origin !== base) {
     return "/";
   }
   if (
@@ -146,7 +163,7 @@ export const authRoutes = new Hono<AppEnv>()
       setSessionCookie(c, await createSession(db, userId, now));
       return c.redirect(expected.returnTo);
     } catch (error) {
-      console.error("Discord ログインに失敗しました", error);
+      logError("Discord ログインに失敗しました", error);
       return loginErrorRedirect(c, "failed");
     }
   })

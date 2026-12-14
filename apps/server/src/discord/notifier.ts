@@ -9,6 +9,7 @@ import type { ExitSource, RoomEvent, RoomRef } from "../domain/rooms.ts";
 import type { UserSummary } from "../domain/users.ts";
 import { toJstParts } from "../lib/time.ts";
 import { postChannelMessage } from "./rest.ts";
+import { logError } from "../lib/log.ts";
 
 export type NotificationEvent = RoomEvent | KeyEvent | ReservationEvent;
 
@@ -206,9 +207,13 @@ export async function sendMessages(env: Env, messages: Array<OutgoingMessage>) {
       continue;
     }
     try {
-      await postChannelMessage(env.DISCORD_BOT_TOKEN, channelId, message.body);
+      // 既定ではユーザーへのメンションだけを有効にする（予約の利用目的などに @everyone が含まれていても通知しない）
+      await postChannelMessage(env.DISCORD_BOT_TOKEN, channelId, {
+        allowed_mentions: { parse: ["users"] },
+        ...message.body,
+      });
     } catch (error) {
-      console.error("Discord への通知に失敗しました", error);
+      logError("Discord への通知に失敗しました", error);
     }
   }
 }

@@ -2,9 +2,10 @@
 import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { createPool } from "../src/db/client.ts";
-import { TEST_DATABASE_URL } from "./helpers.ts";
+import { TEST_DATABASE_URL, assertTestDatabase } from "./helpers.ts";
 
 export async function setup() {
+  assertTestDatabase(TEST_DATABASE_URL);
   const { db, pool } = createPool(TEST_DATABASE_URL);
   try {
     await pool.query(

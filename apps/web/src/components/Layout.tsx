@@ -106,17 +106,15 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
-        {me.permissions.viewAppUpdates && (
-          <div className="px-4 pb-2">
-            <Link
-              to="/updates"
-              className="flex items-center gap-3 rounded-lg px-3 py-2 text-gray-600 transition-colors hover:bg-gray-100"
-            >
-              <Icon name="bell" />
-              <span className="text-sm font-medium">アップデート履歴</span>
-            </Link>
-          </div>
-        )}
+        <div className="px-4 pb-2">
+          <Link
+            to="/updates"
+            className="flex items-center gap-3 rounded-lg px-3 py-2 text-gray-600 transition-colors hover:bg-gray-100"
+          >
+            <Icon name="bell" />
+            <span className="text-sm font-medium">アップデート履歴</span>
+          </Link>
+        </div>
         <div className="relative border-t border-gray-200 p-4">
           <button
             type="button"
@@ -148,15 +146,13 @@ export function Layout() {
       <header className="fixed top-0 left-0 z-30 flex h-14 w-full items-center justify-between border-b border-gray-200 bg-white px-4 md:hidden">
         <AppBrand sizeClass="w-11 h-11" />
         <div className="flex items-center gap-3">
-          {me.permissions.viewAppUpdates && (
-            <Link
-              to="/updates"
-              className="text-gray-500 hover:text-gray-700"
-              aria-label="アップデート履歴"
-            >
-              <Icon name="bell" className="h-6 w-6" />
-            </Link>
-          )}
+          <Link
+            to="/updates"
+            className="text-gray-500 hover:text-gray-700"
+            aria-label="アップデート履歴"
+          >
+            <Icon name="bell" className="h-6 w-6" />
+          </Link>
           <div className="relative">
             <button
               type="button"

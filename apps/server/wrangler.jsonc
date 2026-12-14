@@ -35,8 +35,8 @@
     },
   ],
 
-  // 施錠アナウンス設定のキャッシュ
-  "kv_namespaces": [{ "binding": "CACHE", "id": "00000000000000000000000000000000" }],
+  // 施錠アナウンス設定のキャッシュ（KV: JYOGI_ROOMS_CACHE）
+  "kv_namespaces": [{ "binding": "CACHE", "id": "918012bc1a3a4793ba100d60ece972b3" }],
 
   // 施錠アナウンス（毎分起動し、設定時刻と一致したら送信する）
   "triggers": { "crons": ["* * * * *"] },
@@ -44,7 +44,8 @@
   "vars": {
     "APP_ENV": "production",
     "DISCORD_CLIENT_ID": "",
-    "DISCORD_GUILD_ID": "",
+    // じょぎ Discord サーバー
+    "DISCORD_GUILD_ID": "1215894283899633664",
     "ANNOUNCE_CHANNEL_ID": "",
     "ENTRY_CHANNEL_ID": "",
     "NOTIFY_ROOM_ID": "3",

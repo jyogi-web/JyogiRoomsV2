@@ -8,7 +8,15 @@ import {
   getVisitLogs,
   openRoom,
 } from "../src/domain/rooms.ts";
-import { activeVisits, createUser, giveKey, jst, openRoomIds, setupTestDb } from "./helpers.ts";
+import {
+  actionOf,
+  activeVisits,
+  createUser,
+  giveKey,
+  jst,
+  openRoomIds,
+  setupTestDb,
+} from "./helpers.ts";
 
 const db = setupTestDb();
 const now = jst("2026-12-14 10:00");
@@ -31,7 +39,7 @@ describe("学生証のタッチによる入退室", () => {
     expect(await openRoomIds(db)).toEqual([1]);
 
     const exited = await touch(1, "CARD1", later(30));
-    expect(exited.response.action).toBe("exit");
+    expect(actionOf(exited)).toBe("exit");
     expect(exited.events.map((e) => e.type)).toEqual(["room_exited", "room_closed"]);
     expect(await openRoomIds(db)).toEqual([]);
     expect(await activeVisits(db)).toEqual([]);
@@ -44,7 +52,7 @@ describe("学生証のタッチによる入退室", () => {
     await touch(1, "B", later(1));
 
     const moved = await touch(2, "A", later(2));
-    expect(moved.response.action).toBe("enter");
+    expect(actionOf(moved)).toBe("enter");
     expect(moved.events.map((e) => e.type)).toEqual(["room_exited", "room_opened", "room_entered"]);
     expect(await openRoomIds(db)).toEqual([1, 2]);
     expect(await activeVisits(db)).toEqual([
@@ -70,7 +78,7 @@ describe("学生証のタッチによる入退室", () => {
   test("同時にタッチされても、在室状態が二重に記録されない", async () => {
     await createUser(db, { cardUid: "A" });
     const results = await Promise.all([touch(1, "A"), touch(1, "A"), touch(1, "A")]);
-    const actions = results.map((r) => r.response.action).sort();
+    const actions = results.map(actionOf).sort();
     // 直列に処理されるため、入室 → 退室 → 入室 の順になる
     expect(actions).toEqual(["enter", "enter", "exit"]);
     expect((await activeVisits(db)).length).toBe(1);
@@ -87,7 +95,7 @@ describe("学生証のタッチによる入退室", () => {
 
     // 新しいリクエストIDは別のタッチとして扱う（再タッチ）
     const retouch = await touch(1, "A", later(1), "req-2");
-    expect(retouch.response.action).toBe("exit");
+    expect(actionOf(retouch)).toBe("exit");
   });
 
   test("同じリクエストIDが同時に届いても1回だけ処理される", async () => {
@@ -98,7 +106,8 @@ describe("学生証のタッチによる入退室", () => {
   });
 
   test("未登録の学生証では入退室できない", async () => {
-    await expect(touch(1, "UNKNOWN")).rejects.toThrow("未登録のカードです");
+    const result = await touch(1, "UNKNOWN");
+    expect(result).toMatchObject({ status: 422, response: { error: "未登録のカードです" } });
     expect(await activeVisits(db)).toEqual([]);
   });
 

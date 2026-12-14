@@ -51,7 +51,7 @@ export const readerRoutes = new Hono<AppEnv>().post(
         now: new Date(),
       });
       await notifyAfterResponse(c, result.events);
-      return c.json(result.response);
+      return c.json(result.response, result.status);
     } catch (error) {
       // 業務エラーはリーダーが表示できるよう { error } で返す（旧システムと同じ）
       if (error instanceof AppError) {

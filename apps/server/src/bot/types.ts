@@ -21,6 +21,8 @@ export interface Interaction {
   token: string;
   application_id: string;
   data?: { name: string; options?: Array<InteractionOption> };
+  /** コマンドを実行したサーバー（DM の場合はない） */
+  guild_id?: string;
   member?: { user: { id: string } };
   user?: { id: string };
 }

@@ -6,6 +6,8 @@ import { parseArgs } from "node:util";
 import { postToLocalServer, readDevVars } from "./_shared.ts";
 
 const { values, positionals } = parseArgs({
+  // pnpm 経由で「--」付きで実行された場合も受け付ける
+  args: process.argv.slice(2).filter((arg) => arg !== "--"),
   allowPositionals: true,
   options: { student: { type: "string" }, name: { type: "string" }, key: { type: "string" } },
 });

@@ -1,6 +1,7 @@
-// 学生証の登録（部室を選ぶ → その部室のカードリーダーにかざす → 読み取り結果を確認して登録）
+// 学生証の登録（部室と学籍番号を入力 → その部室のカードリーダーにかざす → 読み取り結果を確認して登録）
 // 旧システムの nfc_cards/index にあった登録の流れを React に移植したもの。
-// 旧システムと違い、どの部室のリーダーで読み取るかを先に選ぶ。
+// 旧システムと違い、どの部室のリーダーで読み取るかと、自分の学籍番号を先に入力する。
+// サーバーは学籍番号が一致する学生証だけを受け付けるため、他の人のカードが登録されることはない。
 import type { MutableRefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -29,6 +30,7 @@ export function CardRegistration() {
   const queryClient = useQueryClient();
   const rooms = useRoomsQuery();
   const [roomId, setRoomId] = useState<number | null>(null);
+  const [studentId, setStudentId] = useState("");
   const [registrationId, setRegistrationId] = useState<number | null>(null);
   // 画面を離れるときに取り消せるよう、確定前の申請の ID を保持する
   const pendingIdRef = useRef<number | null>(null);
@@ -44,8 +46,8 @@ export function CardRegistration() {
   }, []);
 
   const start = useApiMutation({
-    mutationFn: (targetRoomId: number) =>
-      call(api.api.card.registrations.$post({ json: { roomId: targetRoomId } })),
+    mutationFn: (input: { roomId: number; studentId: string }) =>
+      call(api.api.card.registrations.$post({ json: input })),
     onSuccess: ({ registration }) => {
       // 開始直後の状態を保存しておき、最初の確認までの間も画面を表示できるようにする
       queryClient.setQueryData(registrationQueryKey(registration.id), { registration });
@@ -78,7 +80,7 @@ export function CardRegistration() {
       <p className="mb-4 text-sm text-gray-600">
         登録を開始すると2分間カードの読み取り待ち状態になります。
         <br />
-        登録する部室を選び、その部室のカードリーダーに学生証をかざしてください。
+        登録する部室と自分の学籍番号を入力し、その部室のカードリーダーに学生証をかざしてください。
       </p>
 
       <QueryState query={rooms}>
@@ -124,14 +126,28 @@ export function CardRegistration() {
                   ))}
                 </div>
               </fieldset>
+              <label className="mb-4 block max-w-xs">
+                <span className="mb-1 block text-sm font-medium text-gray-700">学籍番号</span>
+                <input
+                  type="text"
+                  className="input text-sm"
+                  value={studentId}
+                  onChange={(e) => setStudentId(e.target.value)}
+                  placeholder="例: s24a001"
+                  autoComplete="off"
+                />
+                <span className="mt-1 block text-xs text-gray-500">
+                  学生証に記載されている学籍番号を入力してください。一致する学生証だけが登録されます。
+                </span>
+              </label>
               <button
                 type="button"
-                disabled={selectedRoomId === null || start.isPending}
+                disabled={selectedRoomId === null || !studentId.trim() || start.isPending}
                 className="btn btn-primary text-sm"
                 onClick={() => {
                   if (selectedRoomId === null) return;
                   setRoomId(selectedRoomId);
-                  start.mutate(selectedRoomId);
+                  start.mutate({ roomId: selectedRoomId, studentId: studentId.trim() });
                 }}
               >
                 カード登録を開始

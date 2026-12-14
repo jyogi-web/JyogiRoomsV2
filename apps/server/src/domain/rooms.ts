@@ -14,6 +14,7 @@ import { keys, rooms, roomSessions, roomVisits, users } from "../db/schema.ts";
 import { forbidden, notFound, unprocessable } from "../lib/errors.ts";
 import type { Actor, UserSummary } from "./users.ts";
 import { displayNameOf, getUserSummariesByIds, isAdminOrManager } from "./users.ts";
+import { logError } from "../lib/log.ts";
 
 /** 退室方法（room_visits.source に保存する値） */
 export type ExitSource = "nfc" | "web" | "forced" | "room_close";
@@ -133,7 +134,7 @@ export async function getRoomStatuses(db: Db): Promise<Array<RoomStatusResult>> 
         },
       };
     } catch (error) {
-      console.error(`部室 ${room.id} の状況の取得に失敗しました`, error);
+      logError(`部室 ${room.id} の状況の取得に失敗しました`, error);
       return { ok: false, room, error: "状況の取得に失敗しました" };
     }
   });
@@ -211,10 +212,19 @@ async function lockUserAndRooms(tx: Db, userId: number, roomIds: Array<number>):
     }
   }
 
+  // 部室のロックを待っている間に、閉室などで在室記録が変わっている場合があるため読み直す
+  // （ユーザー行をロックしているので、この後に別の部室への在室が増えることはない）
+  const [latestVisit] = visit
+    ? await tx
+        .select({ id: roomVisits.id, roomId: roomVisits.roomId })
+        .from(roomVisits)
+        .where(and(eq(roomVisits.userId, userId), isNull(roomVisits.exitedAt)))
+    : [];
+
   return {
     user: { ...userRow, displayName: displayNameOf(userRow), avatarUrl: userRow.avatarUrl || null },
     rooms: roomMap,
-    currentVisit: visit ?? null,
+    currentVisit: latestVisit ?? null,
   };
 }
 

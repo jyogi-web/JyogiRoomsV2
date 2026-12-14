@@ -66,6 +66,11 @@ export function RegistrationProgress({
         <p className="mb-1 text-xs text-gray-500">
           {roomName}のカードリーダーに学生証をかざしてください
         </p>
+        {registration.rejectedAt && (
+          <p className="mb-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800" role="alert">
+            入力した学籍番号と一致しないカードが読み取られました。入力した学籍番号と、かざした学生証を確認してください（学生証以外のカードは登録できません）。
+          </p>
+        )}
         <Countdown expiresAt={registration.expiresAt} />
         <button type="button" className={grayButtonClass} onClick={onReset}>
           キャンセル

@@ -14,6 +14,7 @@ import { getBoolean } from "./options.ts";
 import type { Command, CommandContext, Interaction, MessageData } from "./types.ts";
 import { EPHEMERAL, InteractionType, ResponseType } from "./types.ts";
 import { verifySignature } from "./verify.ts";
+import { logError } from "../lib/log.ts";
 
 export const commands: Array<Command> = [
   listCommand,
@@ -66,6 +67,17 @@ export async function handleInteraction(
     return new Response("Unknown interaction type", { status: 400 });
   }
 
+  // じょぎの Discord サーバー以外（他のサーバー・DM）からのコマンドには応じない（部員の情報を守るため）
+  if (env.DISCORD_GUILD_ID && interaction.guild_id !== env.DISCORD_GUILD_ID) {
+    return json({
+      type: ResponseType.CHANNEL_MESSAGE,
+      data: {
+        content: "このコマンドはじょぎの Discord サーバーでのみ利用できます。",
+        flags: EPHEMERAL,
+      },
+    });
+  }
+
   const command = commands.find((c) => c.name === interaction.data!.name);
   if (!command) {
     return json({
@@ -85,15 +97,22 @@ export async function handleInteraction(
       connection ??= openDb(env.HYPERDRIVE.connectionString);
       return (await connection).db;
     },
-    waitUntil: (promise) => ctx.waitUntil(promise.catch((error) => console.error(error))),
+    waitUntil: (promise) =>
+      ctx.waitUntil(
+        promise.catch((error: unknown) =>
+          logError("Bot のバックグラウンド処理に失敗しました", error),
+        ),
+      ),
   };
 
   const execution = command
     .execute(commandContext)
     .catch((error: unknown): MessageData => {
-      console.error(`コマンド /${command.name} の実行中にエラーが発生しました`, error);
+      logError(`コマンド /${command.name} の実行中にエラーが発生しました`, error);
       return { content: "コマンドの実行中にエラーが発生しました。" };
     })
+    // 利用者が入力した文字列（予約の利用目的など）で @everyone やロールへのメンションが行われないようにする
+    .then((data) => ({ allowed_mentions: { parse: ["users" as const] }, ...data }))
     .then((data) => (isEphemeral(interaction) ? { ...data, flags: EPHEMERAL } : data))
     .finally(() => {
       if (connection) {
@@ -118,7 +137,7 @@ export async function handleInteraction(
         return;
       }
       await editOriginalResponse(interaction.application_id, interaction.token, followup).catch(
-        (error) => console.error("Discord への遅延応答に失敗しました", error),
+        (error: unknown) => logError("Discord への遅延応答に失敗しました", error),
       );
     }),
   );

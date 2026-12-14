@@ -5,11 +5,14 @@
 //     pnpm bot reserve date=tomorrow start=13 end=15 purpose=勉強会
 //     pnpm bot me --user 900000000000000001
 // 署名は .dev.vars の開発用の鍵で行うため、本番と同じ署名検証の処理を通る。
+import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { commandDefinitions } from "../src/bot/definitions.ts";
 import { postToLocalServer, readDevVars } from "./_shared.ts";
 
 const { values, positionals } = parseArgs({
+  // pnpm 経由で「--」付きで実行された場合も受け付ける
+  args: process.argv.slice(2).filter((arg) => arg !== "--"),
   allowPositionals: true,
   options: { user: { type: "string", default: "900000000000000003" } },
 });
@@ -37,16 +40,22 @@ const options = rawOptions.map((raw) => {
   return { name: key, type: optionDef.type, value: typed };
 });
 
+// Worker と同じサーバーID（wrangler.jsonc または .dev.vars の DISCORD_GUILD_ID）から実行したことにする
+const vars = await readDevVars();
+const wranglerConfig = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+const guildId =
+  vars.DISCORD_GUILD_ID ?? /"DISCORD_GUILD_ID":\s*"(\d*)"/.exec(wranglerConfig)?.[1] ?? "";
+
 const body = JSON.stringify({
   id: "local",
   type: 2,
   token: "local-token",
   application_id: "local-app",
   data: { name, options },
+  guild_id: guildId,
   member: { user: { id: values.user } },
 });
 
-const vars = await readDevVars();
 const key = await crypto.subtle.importKey(
   "pkcs8",
   Buffer.from(vars.DEV_BOT_PRIVATE_KEY ?? "", "base64"),

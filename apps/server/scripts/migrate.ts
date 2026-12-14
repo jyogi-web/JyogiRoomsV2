@@ -1,6 +1,6 @@
 // マイグレーションを適用する
 //   ローカル: pnpm db:migrate
-//   本番:     DATABASE_URL=<Neon の直接接続URL> pnpm db:migrate -- --production
+//   本番:     DATABASE_URL=<Neon の直接接続URL> pnpm db:migrate --production
 // 本番へ適用する前に、必ずバックアップを取得し scripts/precheck.ts を実行すること（docs/migration.md）
 import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/node-postgres/migrator";

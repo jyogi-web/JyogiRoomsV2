@@ -2,6 +2,7 @@
 // どの機能がどれくらい使われているかを把握するための記録。記録に失敗しても主要機能は止めない。
 // 同じ利用者・同じカテゴリ・同じ経路の5分以内の閲覧は1回として数える。
 import type { D1Database } from "@cloudflare/workers-types/index.ts";
+import { logError } from "./lib/log.ts";
 
 export type ViewCategory = "room_status" | "ranking" | "stats" | "app";
 export const VIEW_CATEGORIES: Array<ViewCategory> = ["room_status", "ranking", "stats", "app"];
@@ -47,7 +48,7 @@ export async function recordView(
       )
       .run();
   } catch (error) {
-    console.error("閲覧ログの記録に失敗しました", error);
+    logError("閲覧ログの記録に失敗しました", error);
   }
 }
 

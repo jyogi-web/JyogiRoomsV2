@@ -123,6 +123,8 @@ describe("ログイン", () => {
     expect(safeReturnTo("https://evil.example.com")).toBe("/");
     expect(safeReturnTo("//evil.example.com")).toBe("/");
     expect(safeReturnTo("/\\evil.example.com")).toBe("/");
+    expect(safeReturnTo("/\t/evil.example.com")).toBe("/");
+    expect(safeReturnTo("/%09/evil.example.com")).toBe("/%09/evil.example.com");
   });
 });
 
@@ -246,6 +248,32 @@ describe("Discord Bot", () => {
     expect(tampered.status).toBe(401);
   });
 
+  test("じょぎの Discord サーバー以外からのコマンドには応じない", async () => {
+    const keyPair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+    const publicKey = Buffer.from(await crypto.subtle.exportKey("raw", keyPair.publicKey)).toString(
+      "hex",
+    );
+    const env = makeEnv({ DISCORD_PUBLIC_KEY: publicKey, DISCORD_GUILD_ID: "100" });
+    for (const guild of [{ guild_id: "999" }, {}]) {
+      const { text, headers } = await signedRequest(
+        {
+          id: "1",
+          type: InteractionType.APPLICATION_COMMAND,
+          token: "t",
+          application_id: "a",
+          data: { name: "status" },
+          member: { user: { id: "123" } },
+          ...guild,
+        },
+        keyPair,
+      );
+      const response = await request("/interactions", { method: "POST", headers, body: text }, env);
+      const json = (await response.json()) as { data: { content?: string; embeds?: unknown } };
+      expect(json.data.content).toContain("じょぎの Discord サーバーでのみ");
+      expect(json.data.embeds).toBeUndefined();
+    }
+  });
+
   test("コマンドを実行して応答する（/status）", async () => {
     const keyPair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
       "sign",
@@ -277,5 +305,35 @@ describe("Discord Bot", () => {
     expect(body.type).toBe(ResponseType.CHANNEL_MESSAGE);
     expect(body.data.embeds[0]!.title).toBe("🏠 部室状況");
     expect(body.data.embeds[0]!.description).toContain("第１部室");
+  });
+});
+
+describe("更新情報", () => {
+  test("全ロールが閲覧でき、作成・編集・削除は admin のみ", async () => {
+    const body = JSON.stringify({
+      title: "お知らせ",
+      description: "本文",
+      releasedOn: "2026-12-20",
+    });
+    for (const role of ["member", "observer", "manager"] as const) {
+      const cookie = await login((await createUser(db, { role })).id);
+      expect((await request("/api/app-updates", { headers: { Cookie: cookie } })).status).toBe(200);
+      const created = await request("/api/admin/app-updates", {
+        method: "POST",
+        headers: { Cookie: cookie },
+        body,
+      });
+      expect(created.status).toBe(403);
+    }
+    const admin = await login((await createUser(db, { role: "admin" })).id);
+    expect(
+      (
+        await request("/api/admin/app-updates", {
+          method: "POST",
+          headers: { Cookie: admin },
+          body,
+        })
+      ).status,
+    ).toBe(201);
   });
 });

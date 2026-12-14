@@ -1,7 +1,7 @@
 // 本番DBの事前確認（読み取り専用。データは一切変更しない）
 //
-//   DATABASE_URL=<接続URL> pnpm -C apps/server db:precheck -- --save before.json
-//   DATABASE_URL=<接続URL> pnpm -C apps/server db:precheck -- --compare before.json
+//   DATABASE_URL=<接続URL> pnpm -C apps/server db:precheck --save before.json
+//   DATABASE_URL=<接続URL> pnpm -C apps/server db:precheck --compare before.json
 //
 // 1. 既存のスキーマが想定（旧 Rails の db/schema.rb）と一致しているか
 // 2. V2 で追加する制約を既存データが満たしているか（満たさないとマイグレーションが失敗する）
@@ -15,6 +15,8 @@ import pg from "pg";
 import { databaseUrl } from "./_shared.ts";
 
 const { values } = parseArgs({
+  // pnpm 経由で「--」付きで実行された場合も受け付ける
+  args: process.argv.slice(2).filter((arg) => arg !== "--"),
   options: { save: { type: "string" }, compare: { type: "string" } },
 });
 
@@ -115,6 +117,10 @@ try {
     app_updates: ["id", "created_at", "description", "released_on", "title", "updated_at"],
     access_tokens: ["id", "created_at", "expires_at", "revoked", "token", "updated_at", "user_id"],
   };
+  // V2 のマイグレーションで追加した列（移行後の確認で「想定外」と表示しないため）
+  const V2_ADDED_COLUMNS: Record<string, string[]> = {
+    nfc_registration_requests: ["room_id", "expected_student_id", "rejected_at"],
+  };
   const columns = await q<{ table_name: string; column_name: string; data_type: string }>(
     "SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'public'",
   );
@@ -126,7 +132,7 @@ try {
     }
     const missing = expected.filter((c) => !actual.includes(c));
     const extra = actual.filter(
-      (c) => !expected.includes(c) && !(table === "nfc_registration_requests" && c === "room_id"),
+      (c) => !expected.includes(c) && !(V2_ADDED_COLUMNS[table] ?? []).includes(c),
     );
     if (missing.length > 0) problems.push(`${table} に列がありません: ${missing.join(", ")}`);
     if (extra.length > 0) warnings.push(`${table} に想定外の列があります: ${extra.join(", ")}`);

@@ -81,7 +81,7 @@ function UsageGuide() {
         <div>
           <h3 className="mb-2 text-sm font-bold text-gray-700">学生証の登録方法</h3>
           <ol className="list-inside list-decimal space-y-1 text-sm text-gray-600">
-            <li>登録する部室を選んで「カード登録を開始」ボタンを押す</li>
+            <li>登録する部室を選び、学籍番号を入力して「カード登録を開始」ボタンを押す</li>
             <li>2分以内に、選んだ部室のカードリーダーに学生証をかざす</li>
             <li>画面に表示されたカード情報を確認して「このカードを登録する」を押す</li>
           </ol>

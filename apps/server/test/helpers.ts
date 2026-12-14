@@ -8,8 +8,23 @@ import type { Actor, Role } from "../src/domain/users.ts";
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/jyogi_rooms_test";
 
+/**
+ * テストは DB の全データを削除するため、ローカルのテスト用DB（名前が _test で終わる）以外では実行しない。
+ * 本番の接続先を環境変数に設定したまま誤ってテストを実行しても、データが消えないようにする。
+ */
+export function assertTestDatabase(url: string) {
+  const parsed = new URL(url);
+  const isLocal = ["localhost", "127.0.0.1", "::1", "[::1]", "db"].includes(parsed.hostname);
+  if (!isLocal || !parsed.pathname.endsWith("_test")) {
+    throw new Error(
+      `テストはローカルのテスト用DB（名前が _test で終わるもの）でのみ実行できます: ${parsed.hostname}${parsed.pathname}`,
+    );
+  }
+}
+
 /** テストファイルごとにDB接続を用意し、各テストの前にデータを初期化する */
 export function setupTestDb() {
+  assertTestDatabase(TEST_DATABASE_URL);
   const { db, pool } = createPool(TEST_DATABASE_URL);
   beforeEach(async () => {
     await resetData(db);
@@ -118,4 +133,9 @@ export async function openRoomIds(db: Db) {
       sql`SELECT room_id FROM room_sessions WHERE closed_at IS NULL ORDER BY room_id`,
     )
     .then((r) => r.rows.map((row) => Number(row.room_id)));
+}
+
+/** タッチの結果の action（エラーの場合はエラーメッセージ） */
+export function actionOf(result: { response: { action: string } | { error: string } }) {
+  return "action" in result.response ? result.response.action : result.response.error;
 }

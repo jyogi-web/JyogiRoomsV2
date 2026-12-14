@@ -5,6 +5,7 @@ import type { NotificationEvent, OutgoingMessage } from "./discord/notifier.ts";
 import { buildMessages, sendMessages } from "./discord/notifier.ts";
 import { keyHoldersOf } from "./domain/keys.ts";
 import type { AppEnv, Env } from "./env.ts";
+import { logError } from "./lib/log.ts";
 
 /** 通知メッセージを組み立てる（予約作成時は鍵の所持者を DB から取得する） */
 export async function prepareMessages(
@@ -37,6 +38,6 @@ export async function notifyAfterResponse(c: Context<AppEnv>, events: Array<Noti
     c.executionCtx.waitUntil(sendMessages(c.env, messages));
   } catch (error) {
     // 通知の失敗で、成立した操作をエラーにしない
-    console.error("通知の準備に失敗しました", error);
+    logError("通知の準備に失敗しました", error);
   }
 }

@@ -1,6 +1,8 @@
 // 複数の画面で使うデータ取得（React Query）
 // queryKey は更新後の再取得（useApiMutation の invalidate）にも使う
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useIsUserActive } from "./activity.ts";
 import { api, call } from "./api.ts";
 
 export const queryKeys = {
@@ -13,14 +15,26 @@ export const queryKeys = {
   me: ["me"],
 } as const;
 
-/** 全部室の状況。部室状況は変化するため、画面を開いている間は定期的に更新する */
+/**
+ * 全部室の状況。画面を開いている間は定期的に更新する。
+ * ただし、しばらく操作がない場合は更新を止める（再び操作すると再開し、すぐに最新の状態を取得する）
+ */
 export function useRoomsQuery() {
-  return useQuery({
+  const active = useIsUserActive();
+  const query = useQuery({
     queryKey: queryKeys.rooms,
     queryFn: () => call(api.api.rooms.$get()),
-    refetchInterval: 30_000,
+    refetchInterval: active ? ROOMS_REFRESH_MS : false,
   });
+  // 操作が再開されたとき、表示が古ければすぐに取得し直す
+  const { refetch, dataUpdatedAt } = query;
+  useEffect(() => {
+    if (active && Date.now() - dataUpdatedAt > ROOMS_REFRESH_MS) void refetch();
+  }, [active, dataUpdatedAt, refetch]);
+  return query;
 }
+
+const ROOMS_REFRESH_MS = 30_000;
 
 export function useUpcomingReservationsQuery() {
   return useQuery({
