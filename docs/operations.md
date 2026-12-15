@@ -18,7 +18,8 @@
 
 | 名前 | 設定場所 | 内容 |
 | --- | --- | --- |
-| `hyperdrive[].id` | `apps/server/wrangler.jsonc` | Hyperdrive の ID |
+| `routes` | `apps/server/wrangler.jsonc` | カスタムドメイン `rooms.jyogi.net`。デプロイ時に割り当てられる。設定済み |
+| `hyperdrive[].id` | `apps/server/wrangler.jsonc` | Hyperdrive（`jyogi-rooms`）の ID。設定済み |
 | `kv_namespaces[].id` | `apps/server/wrangler.jsonc` | KV（`JYOGI_ROOMS_CACHE`）の ID。設定済み |
 | `d1_databases[].database_id` | `apps/server/wrangler.jsonc` | 閲覧ログ D1 の ID（旧 view-log-worker と同じ） |
 | `DISCORD_CLIENT_ID` | `wrangler.jsonc` の `vars` | Discord アプリケーションの ID。設定済み |
@@ -88,7 +89,7 @@ Discord の ID は桁が大きく、数値として扱うと精度が失われ�
      --connection-string="<jyogi_rooms_app の直接接続 URL>" --caching-disabled
    ```
 
-   表示された ID を `wrangler.jsonc` の `hyperdrive[0].id` に設定する。
+   表示された ID を `wrangler.jsonc` の `hyperdrive[0].id` に設定する（設定済み）。
    クエリのキャッシュは無効にする（有効にすると、入退室の直後でも最大60秒古い部室状況が表示されるため）。
 
 4. **閲覧ログの D1 を確認する**（旧 view-log-worker のもの。ID は設定済み）
@@ -105,7 +106,7 @@ Discord の ID は桁が大きく、数値として扱うと精度が失われ�
    - Client Secret・Public Key を控える（Worker のシークレットとして、切り替え当日に設定する）
 
 6. **GitHub の設定**（Settings → Secrets and variables → Actions）
-   - Secrets: `CLOUDFLARE_API_TOKEN`（権限: Workers Scripts の編集）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_BOT_TOKEN`
+   - Secrets: `CLOUDFLARE_API_TOKEN`（テンプレート「Edit Cloudflare Workers」で、対象をじょぎのアカウントと `jyogi.net` ゾーンに限定する。カスタムドメインの割り当てに Workers Routes の権限が必要）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_BOT_TOKEN`
    - Environments に `production` を作る（必要であれば承認者を設定する）
    - Variables の `DEPLOY_ENABLED` は、切り替えが完了するまで設定しない
 
@@ -170,9 +171,13 @@ docker compose exec -T db psql -U postgres -d rehearsal < apps/server/scripts/sq
 
    以降、マイグレーションでテーブルや列を追加した場合は、`runtime-role.sql` を更新して再実行する（`apps/server/test/runtime-role.test.ts` が権限の過不足を検査する）。
 
-5. **デプロイする**
+5. **ドメインを空ける**
+   - Cloudflare Tunnel（`jyogi-rooms`）の公開ホスト名から `rooms.jyogi.net` を削除する
+   - DNS（`jyogi.net`）に `rooms` のレコードが残っていないことを確認し、残っていれば削除する（残っていると次の手順でカスタムドメインを割り当てられない）
+6. **デプロイする**（カスタムドメイン `rooms.jyogi.net` も `wrangler.jsonc` の `routes` に従って割り当てられる）
 
    ```bash
+   pnpm -C apps/server exec wrangler whoami   # じょぎのアカウントか確認する
    pnpm -C apps/web build
    pnpm -C apps/server exec wrangler deploy
    ```
@@ -181,9 +186,7 @@ docker compose exec -T db psql -U postgres -d rehearsal < apps/server/scripts/sq
    - `READER_API_KEY` を旧システムの `API_ACCESS_TOKEN` と同じ値にすると、リーダーの設定変更が不要になる。キーを交換する場合は、新しいキーを設定し、3台のリーダーの `.env` の `API_KEY` も同時に更新する。
    - 旧システムの `API_ACCESS_TOKEN` は旧 Bot Worker（`jyogi-rooms-bot`）も使っているが、V2 では Bot が Worker に統合されているため不要になる。旧 Bot Worker は切り替え後に停止する。
    - 実行用 DB ロールと Hyperdrive は、この時点までに作成しておく（2章の手順2・3）。
-6. **ドメインを切り替える**
-   - Cloudflare Tunnel の公開ホスト名から `rooms.jyogi.net` を削除する
-   - Workers の `jyogi-rooms` → 設定 → ドメインとルート で、カスタムドメイン `rooms.jyogi.net` を追加する
+   - デプロイすると施錠アナウンスの Cron も動き始める。旧システム（Rails）が停止していることを確認してから行う（二重に送信されるため）。
 7. **Discord Bot を切り替える**
    - Developer Portal の Interactions Endpoint URL を `https://rooms.jyogi.net/interactions` に変更する（保存時に疎通確認が行われる）
    - `DISCORD_BOT_TOKEN=... pnpm -C apps/server bot:register` でコマンドを登録する
@@ -203,16 +206,18 @@ docker compose exec -T db psql -U postgres -d rehearsal < apps/server/scripts/sq
 
 V2 のマイグレーションは既存のテーブル・列を変更しない追加のみのため、旧システムはマイグレーション後の DB でもそのまま動作します。
 
-1. Cloudflare Tunnel の公開ホスト名 `rooms.jyogi.net` を元に戻し、Workers のカスタムドメインを削除する
-2. Discord の Interactions Endpoint URL を旧 Bot Worker の URL に戻す
-3. 旧システムが参照する部室状況（`room_statuses`）を作り直す（V2 の稼働中の入退室を反映するため）
+1. GitHub の `DEPLOY_ENABLED` を削除する（自動デプロイでドメインや Cron が戻らないようにする）
+2. Workers の `jyogi-rooms` → 設定 で、カスタムドメイン `rooms.jyogi.net` と Cron Trigger を削除する（Cron を残すと施錠アナウンスが旧システムと二重に送られる）
+3. Cloudflare Tunnel の公開ホスト名 `rooms.jyogi.net` を元に戻す
+4. Discord の Interactions Endpoint URL を旧 Bot Worker の URL に戻す
+5. 旧システムが参照する部室状況（`room_statuses`）を作り直す（V2 の稼働中の入退室を反映するため）
 
    ```bash
    docker run --rm -i postgres:17 psql "<Neon の直接接続 URL>" < apps/server/scripts/sql/rebuild-room-statuses.sql
    ```
 
-4. Raspberry Pi 上の Rails を起動する
-5. GitHub の `DEPLOY_ENABLED` を削除する
+6. Raspberry Pi 上の Rails を起動する
+7. リーダーの `API_KEY` を交換していた場合は、旧システムの `API_ACCESS_TOKEN` に戻す
 
 DB のデータ自体に問題がある場合は、Neon のポイントインタイムリストア、またはバックアップ（`pg_restore`）で復旧します。
 復旧すると、復旧時点より後に記録された入退室などは失われるため、必要な記録を先に確認してください。

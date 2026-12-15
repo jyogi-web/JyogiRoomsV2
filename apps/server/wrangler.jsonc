@@ -8,6 +8,14 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
 
+  // 公開する URL は rooms.jyogi.net だけにする。
+  // カスタムドメインをここで宣言しておかないと、ダッシュボードで追加したドメインがデプロイ時に外れることがある。
+  // デプロイ時に割り当てられるため、DNS に同じ名前のレコード（旧システムの Tunnel など）があると失敗する。
+  // ローカル開発（pnpm dev）は --infer-origin-from-routes=false で、このドメインではなく localhost として動かす
+  "routes": [{ "pattern": "rooms.jyogi.net", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+
   // Web アプリ（apps/web のビルド結果）を同じドメインで配信する
   "assets": {
     "directory": "../web/dist",
@@ -20,7 +28,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "00000000000000000000000000000000",
+      "id": "2140d84917d7474c9bb123f9e066f52a",
       "localConnectionString": "postgres://postgres:postgres@localhost:5432/jyogi_rooms",
     },
   ],
