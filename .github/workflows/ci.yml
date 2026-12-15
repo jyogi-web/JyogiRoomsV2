@@ -65,7 +65,8 @@ jobs:
       # DB のマイグレーションは自動では行わない（本番データに影響するため手動で行う）
       # トークンは Worker jyogi-rooms だけの Editor 権限。アカウント ID は wrangler.jsonc の account_id を使う
       - name: Cloudflare Workers へデプロイ
-        run: pnpm -C apps/server exec wrangler deploy
+        # デプロイしたコミットを確認できるよう、バージョンの Message にコミットのハッシュを記録する
+        run: pnpm -C apps/server exec wrangler deploy --message "$GITHUB_SHA"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - name: Discord のスラッシュコマンドを登録

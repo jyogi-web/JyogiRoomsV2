@@ -1,7 +1,8 @@
 // 本番DBの事前確認（読み取り専用。データは一切変更しない）
 //
-//   DATABASE_URL=<接続URL> pnpm -C apps/server db:precheck --save before.json
-//   DATABASE_URL=<接続URL> pnpm -C apps/server db:precheck --compare before.json
+//   pnpm -C apps/server db:precheck --save <ファイル>      （接続先は環境変数 DATABASE_URL）
+//   pnpm -C apps/server db:precheck --compare <ファイル>
+//   相対パスは apps/server から解決されるため、リポジトリ直下の backups/ は絶対パスで指定する（docs/operations.md）
 //
 // 1. 既存のスキーマが想定（旧 Rails の db/schema.rb）と一致しているか
 // 2. V2 で追加する制約を既存データが満たしているか（満たさないとマイグレーションが失敗する）
