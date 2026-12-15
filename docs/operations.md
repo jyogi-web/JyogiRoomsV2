@@ -18,24 +18,27 @@
 
 | 名前 | 設定場所 | 内容 |
 | --- | --- | --- |
-| `routes` | `apps/server/wrangler.jsonc` | カスタムドメイン `rooms.jyogi.net`。デプロイ時に割り当てられる。設定済み |
+| `account_id` | `apps/server/wrangler.jsonc` | じょぎの Cloudflare アカウントの ID。設定済み |
 | `hyperdrive[].id` | `apps/server/wrangler.jsonc` | Hyperdrive（`jyogi-rooms`）の ID。設定済み |
 | `kv_namespaces[].id` | `apps/server/wrangler.jsonc` | KV（`JYOGI_ROOMS_CACHE`）の ID。設定済み |
-| `d1_databases[].database_id` | `apps/server/wrangler.jsonc` | 閲覧ログ D1 の ID（旧 view-log-worker と同じ） |
+| `d1_databases[].database_id` | `apps/server/wrangler.jsonc` | 閲覧ログ D1 の ID（旧 view-log-worker と同じ）。設定済み |
 | `DISCORD_CLIENT_ID` | `wrangler.jsonc` の `vars` | Discord アプリケーションの ID。設定済み |
 | `DISCORD_GUILD_ID` | `wrangler.jsonc` の `vars` | じょぎ Discord サーバーの ID。設定済み |
 | `ANNOUNCE_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 予約・鍵・開閉室の通知と施錠アナウンスを送るチャンネル。設定済み |
 | `ENTRY_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 入退室の通知を送るチャンネル。設定済み |
-| `DISCORD_CLIENT_SECRET` | Worker のシークレット | OAuth2 のクライアントシークレット |
-| `DISCORD_BOT_TOKEN` | Worker のシークレット | Bot トークン（通知の送信・サーバー所属の確認） |
-| `DISCORD_PUBLIC_KEY` | Worker のシークレット | Interactions の署名検証用の公開鍵 |
-| `READER_API_KEY` | Worker のシークレット | 学生証リーダーの API キー（リーダーの `.env` の `API_KEY` と同じ値） |
-| `ADMIN_DISCORD_IDS` | Worker のシークレット | admin にする Discord ユーザーID（カンマ区切り）。ログイン時に admin になる |
-| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | GitHub の Secrets | CI からのデプロイ用 |
-| `DISCORD_BOT_TOKEN` | GitHub の Secrets | CI からのスラッシュコマンド登録用 |
+| `DISCORD_CLIENT_SECRET` | Worker のシークレット | OAuth2 のクライアントシークレット。設定済み |
+| `DISCORD_BOT_TOKEN` | Worker のシークレット | Bot トークン（通知の送信・サーバー所属の確認）。設定済み |
+| `DISCORD_PUBLIC_KEY` | Worker のシークレット | Interactions の署名検証用の公開鍵。設定済み |
+| `READER_API_KEY` | Worker のシークレット | 学生証リーダーの API キー（リーダーの `.env` の `API_KEY` と同じ値）。切り替え当日に設定する。未設定の間、リーダーからのリクエストはすべて拒否される |
+| `ADMIN_DISCORD_IDS` | Worker のシークレット | admin にする Discord ユーザーID（カンマ区切り）。ログイン時に admin になる。設定済み |
+| `CLOUDFLARE_API_TOKEN` | GitHub の Secrets | CI からのデプロイ用。Worker `jyogi-rooms` だけの Editor 権限（2章の手順6）。設定済み |
+| `DISCORD_BOT_TOKEN` | GitHub の Secrets | CI からのスラッシュコマンド登録用。設定済み |
 | `DEPLOY_ENABLED` | GitHub の Variables | `true` にすると main への Push で自動デプロイする |
 
-Worker のシークレットは `pnpm -C apps/server exec wrangler secret put <名前>` で設定します。値をファイルやチャットに残さないでください。
+Worker のシークレットは `pnpm -C apps/server exec wrangler secret put <名前> --profile jyogi` で設定します。値をファイルやチャットに残さないでください。
+
+じょぎの Cloudflare に対する wrangler の操作には、必ず `--profile jyogi`（じょぎのアカウント用の認証プロファイル）を付けてください。
+`wrangler.jsonc` に `account_id` を設定しているため、別のアカウントでログインしていると操作は失敗して止まります。
 
 ID やチャンネル ID は秘密情報ではないため `wrangler.jsonc` に記載してリポジトリで管理します。
 Discord の ID は桁が大きく、数値として扱うと精度が失われるため、必ず文字列（`"..."`）で書いてください。
@@ -43,12 +46,13 @@ Discord の ID は桁が大きく、数値として扱うと精度が失われ�
 ## 2. 初回の構築
 
 切り替え当日より前に済ませておく作業です。旧システムには影響しません。
+すべて完了しています。環境を作り直す場合や、設定を確認する場合に参照してください。
 
-1. **Cloudflare にログインする**
+1. **Cloudflare にログインする**（じょぎのアカウント用の認証プロファイルを作る）
 
    ```bash
-   pnpm -C apps/server exec wrangler login
-   pnpm -C apps/server exec wrangler whoami   # 対象のアカウントか確認する
+   pnpm -C apps/server exec wrangler login --profile jyogi
+   pnpm -C apps/server exec wrangler whoami --profile jyogi   # じょぎのアカウントか確認する
    ```
 
 2. **実行用の DB ロールを作成する**（Worker が使う、権限を必要最小限に絞ったロール）
@@ -80,34 +84,41 @@ Discord の ID は桁が大きく、数値として扱うと精度が失われ�
 
    - このロールは、過去の入退室・開閉室の記録の書き換えや削除、学生証の紐付けの書き換え、Discord ID の変更などができない（`apps/server/scripts/sql/runtime-role.sql` のコメント参照）。
    - マイグレーション・バックアップ・事前確認は、引き続き管理者ロールで行う。
-   - パスワードを再発行する場合は、手順2と同じくリセットし、Hyperdrive の接続情報を更新する（`wrangler hyperdrive update`）。
+   - パスワードを再発行する場合は、手順2と同じくリセットし、Hyperdrive の接続情報を更新する（`wrangler hyperdrive update --profile jyogi`）。
 
 3. **Hyperdrive を作成する**（実行用ロール `jyogi_rooms_app` の、Neon の「Pooled connection」をオフにした直接接続の URL を使う）
 
    ```bash
-   pnpm -C apps/server exec wrangler hyperdrive create jyogi-rooms \
+   pnpm -C apps/server exec wrangler hyperdrive create jyogi-rooms --profile jyogi \
      --connection-string="<jyogi_rooms_app の直接接続 URL>" --caching-disabled
    ```
 
-   表示された ID を `wrangler.jsonc` の `hyperdrive[0].id` に設定する（設定済み）。
+   表示された ID を `wrangler.jsonc` の `hyperdrive[0].id` に設定する。
    クエリのキャッシュは無効にする（有効にすると、入退室の直後でも最大60秒古い部室状況が表示されるため）。
+   管理画面で、接続先が直接接続（ホスト名に `-pooler` が付かない）、ユーザーが `jyogi_rooms_app`、キャッシュが無効であることを確認する。
 
 4. **閲覧ログの D1 を確認する**（旧 view-log-worker のもの。ID は設定済み）
 
    ```bash
-   pnpm -C apps/server exec wrangler d1 migrations list VIEW_LOGS_DB --remote
+   pnpm -C apps/server exec wrangler d1 migrations list VIEW_LOGS_DB --remote --profile jyogi
    ```
 
-   「適用待ちのマイグレーションはない」と表示されることを確認する。
+   「適用待ちのマイグレーションはない」と表示されることを確認する（`apps/server/d1-migrations` は旧 view-log-worker のマイグレーションと同じファイル）。
 
 5. **Discord Developer Portal**（旧システムの Bot と同じアプリケーションを使う）
    - OAuth2 → Redirects に `https://rooms.jyogi.net/auth/callback` を追加する
    - Bot → Public Bot をオフにする（他のサーバーに Bot を追加できないようにする。V2 もじょぎのサーバー以外からのコマンドには応じない）
-   - Client Secret・Public Key を控える（Worker のシークレットとして、切り替え当日に設定する）
+   - Client Secret・Public Key を Worker のシークレットに設定する（1章の表）
 
-6. **GitHub の設定**（Settings → Secrets and variables → Actions）
-   - Secrets: `CLOUDFLARE_API_TOKEN`（テンプレート「Edit Cloudflare Workers」で、対象をじょぎのアカウントと `jyogi.net` ゾーンに限定する。カスタムドメインの割り当てに Workers Routes の権限が必要）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_BOT_TOKEN`
-   - Environments に `production` を作る（必要であれば承認者を設定する）
+6. **CI 用の Cloudflare API トークンを作る**
+   - Manage Account → Account API Tokens で作成する（アカウントが所有するトークン）
+   - 対象: Specified Workers → `jyogi-rooms`、ロール: Editor
+   - この権限でできるのは、既存の Worker `jyogi-rooms` のデプロイ（コード・バインディング・Cron・workers.dev の設定）とシークレットの管理。Worker の作成・削除、カスタムドメインの変更、D1・KV などのデータの操作はできない。
+   - そのため、初回のデプロイ（Worker のコードの初回アップロードとカスタムドメインの割り当て）は、管理者が `--profile jyogi` で手動で行う（3.2 の手順6）。
+7. **GitHub の設定**（Settings → Secrets and variables → Actions）
+   - Secrets: `CLOUDFLARE_API_TOKEN`（手順6のトークン）、`DISCORD_BOT_TOKEN`
+   - アカウント ID は `wrangler.jsonc` の `account_id` を使うため、Secrets の `CLOUDFLARE_ACCOUNT_ID` は使わない（CI はこの値を wrangler に渡さない）
+   - Environment は使わない（GitHub Free の Organization の非公開リポジトリでは、承認者などの保護ルールや Environment のシークレットを使えないため）
    - Variables の `DEPLOY_ENABLED` は、切り替えが完了するまで設定しない
 
 ## 3. 本番への切り替え
@@ -139,7 +150,21 @@ docker compose exec -T db psql -U postgres -d rehearsal < apps/server/scripts/sq
 
 - 事前確認で「問題」が表示された場合は、マイグレーションが失敗するか、移行後に不整合が起きます。対応を決めるまで切り替えないでください。
 - 事後確認で、重要データ（入退室履歴・学生証の紐付け・鍵など）がすべて「一致」することを確認します。
-- `apps/server/wrangler.jsonc` の `localConnectionString` を一時的に `rehearsal` に変えて `pnpm dev` を起動すると、本番データのコピーで画面を確認できます（開発用ログインで既存ユーザーとしてログインし、履歴・統計・鍵・予約が旧システムと同じであることを確認する）。確認後は元に戻してください。
+- `apps/server/wrangler.jsonc` の `localConnectionString` を一時的に変えて `pnpm dev` を起動すると、本番データのコピーで画面を確認できます（開発用ログインで既存ユーザーとしてログインし、履歴・統計・鍵・予約が旧システムと同じであることを確認する）。本番と同じく実行用ロールで接続し、権限が足りていることもあわせて確認します。
+
+  ```bash
+  # 実行用ロールにローカル専用の仮パスワードを設定する
+  docker compose exec -T db psql -U postgres -c "ALTER ROLE jyogi_rooms_app LOGIN PASSWORD 'rehearsal'"
+  # localConnectionString を次の値に変える（確認後は元に戻す）
+  #   postgres://jyogi_rooms_app:rehearsal@localhost:5432/rehearsal
+  ```
+
+- 確認が終わったら、リハーサル用の DB とダンプを削除します。
+
+  ```bash
+  docker compose exec -T db psql -U postgres -c "DROP DATABASE rehearsal"
+  rm backups/rehearsal.dump backups/before.json
+  ```
 
 ### 3.2 切り替え当日
 
@@ -154,6 +179,7 @@ docker compose exec -T db psql -U postgres -d rehearsal < apps/server/scripts/sq
    ```
 
    あわせて Neon の管理画面で現在時刻を控えておく（ポイントインタイムリストアで戻す場合の基準）。
+   Neon の Free プランは履歴の保持が6時間のため、この時点に戻せるのは6時間以内に限られる。それ以降はこのバックアップが唯一の戻し先になるため、切り替え後もしばらく安全な場所に保管する（個人情報を含むため、保管場所と削除する時期を決めておく）。
 4. **事前確認とマイグレーション**
 
    ```bash
@@ -173,17 +199,17 @@ docker compose exec -T db psql -U postgres -d rehearsal < apps/server/scripts/sq
 
 5. **ドメインを空ける**
    - Cloudflare Tunnel（`jyogi-rooms`）の公開ホスト名から `rooms.jyogi.net` を削除する
-   - DNS（`jyogi.net`）に `rooms` のレコードが残っていないことを確認し、残っていれば削除する（残っていると次の手順でカスタムドメインを割り当てられない）
-6. **デプロイする**（カスタムドメイン `rooms.jyogi.net` も `wrangler.jsonc` の `routes` に従って割り当てられる）
+6. **デプロイする**（初回だけ管理者が手動で行い、カスタムドメイン `rooms.jyogi.net` を割り当てる）
 
    ```bash
-   pnpm -C apps/server exec wrangler whoami   # じょぎのアカウントか確認する
+   pnpm -C apps/server exec wrangler whoami --profile jyogi   # じょぎのアカウントか確認する
    pnpm -C apps/web build
-   pnpm -C apps/server exec wrangler deploy
+   pnpm -C apps/server exec wrangler deploy --profile jyogi --domain rooms.jyogi.net
    ```
 
-   シークレット（1章の表）を設定していない場合は、ここで `wrangler secret put` で設定する。
-   - `READER_API_KEY` を旧システムの `API_ACCESS_TOKEN` と同じ値にすると、リーダーの設定変更が不要になる。キーを交換する場合は、新しいキーを設定し、3台のリーダーの `.env` の `API_KEY` も同時に更新する。
+   - DNS に `rooms.jyogi.net` のレコード（Tunnel のもの）が残っている場合は、上書きするか確認される。対象が `rooms.jyogi.net` であることを確認して承認する。
+   - `--domain` は初回だけ付ける。以降のデプロイ（自動デプロイを含む）はカスタムドメインに触れない。
+   - `READER_API_KEY` を設定する（`wrangler secret put READER_API_KEY --profile jyogi`）。キーを交換する場合は、3台のリーダーの `.env` の `API_KEY` も同時に更新する。旧システムの `API_ACCESS_TOKEN` と同じ値にすれば、リーダーの設定変更は不要になる。
    - 旧システムの `API_ACCESS_TOKEN` は旧 Bot Worker（`jyogi-rooms-bot`）も使っているが、V2 では Bot が Worker に統合されているため不要になる。旧 Bot Worker は切り替え後に停止する。
    - 実行用 DB ロールと Hyperdrive は、この時点までに作成しておく（2章の手順2・3）。
    - デプロイすると施錠アナウンスの Cron も動き始める。旧システム（Rails）が停止していることを確認してから行う（二重に送信されるため）。
@@ -197,7 +223,9 @@ docker compose exec -T db psql -U postgres -d rehearsal < apps/server/scripts/sq
    - [ ] Discord に入退室・開閉室の通知が届く
    - [ ] Discord の `/status`、`/list`、`/key` が応答する
    - [ ] 鍵の所持者・予約が旧システムと同じ
-9. GitHub の Variables に `DEPLOY_ENABLED=true` を設定し、以降は main への Push で自動デプロイされるようにする。
+9. **自動デプロイを有効にする**
+   - GitHub の Variables に `DEPLOY_ENABLED=true` を設定する
+   - Actions → CI →「Run workflow」（main）で CI を手動で実行し、deploy ジョブが成功することを確認する（CI のトークンの権限で足りることの確認。同じコードを再デプロイするだけなので、失敗しても稼働中の Worker には影響しない）
 10. 切り替え完了を告知する。
 
 旧システムのリソース（Rails・旧 Bot Worker・view-log-worker）は、すぐに削除せず1〜2週間残してから削除する。
@@ -206,7 +234,7 @@ docker compose exec -T db psql -U postgres -d rehearsal < apps/server/scripts/sq
 
 V2 のマイグレーションは既存のテーブル・列を変更しない追加のみのため、旧システムはマイグレーション後の DB でもそのまま動作します。
 
-1. GitHub の `DEPLOY_ENABLED` を削除する（自動デプロイでドメインや Cron が戻らないようにする）
+1. GitHub の `DEPLOY_ENABLED` を削除する（自動デプロイで Cron が戻らないようにする）
 2. Workers の `jyogi-rooms` → 設定 で、カスタムドメイン `rooms.jyogi.net` と Cron Trigger を削除する（Cron を残すと施錠アナウンスが旧システムと二重に送られる）
 3. Cloudflare Tunnel の公開ホスト名 `rooms.jyogi.net` を元に戻す
 4. Discord の Interactions Endpoint URL を旧 Bot Worker の URL に戻す
@@ -219,7 +247,7 @@ V2 のマイグレーションは既存のテーブル・列を変更しない�
 6. Raspberry Pi 上の Rails を起動する
 7. リーダーの `API_KEY` を交換していた場合は、旧システムの `API_ACCESS_TOKEN` に戻す
 
-DB のデータ自体に問題がある場合は、Neon のポイントインタイムリストア、またはバックアップ（`pg_restore`）で復旧します。
+DB のデータ自体に問題がある場合は、Neon のポイントインタイムリストア（Free プランでは6時間以内）、またはバックアップ（`pg_restore`）で復旧します。
 復旧すると、復旧時点より後に記録された入退室などは失われるため、必要な記録を先に確認してください。
 
 ## 5. 日常の運用
@@ -227,7 +255,11 @@ DB のデータ自体に問題がある場合は、Neon のポイントインタ
 ### デプロイ
 
 main に Push すると、CI（整形・lint・型検査・テスト・ビルド）が成功した後に自動でデプロイされます。
+Actions の画面から CI を手動で実行（Run workflow）しても、main の内容がデプロイされます。
 デプロイ後に問題が見つかった場合は、Cloudflare の管理画面（Workers → デプロイ）から以前のバージョンに戻せます。
+
+CI のトークンは Worker `jyogi-rooms` だけの Editor 権限です。コード・バインディング・Cron・変数の変更は `wrangler.jsonc` を変えれば自動デプロイで反映されますが、カスタムドメインの変更や新しい Worker の作成はできません。これらは管理者がダッシュボードで行います。
+手動でデプロイする場合は `pnpm -C apps/web build` の後に `pnpm -C apps/server exec wrangler deploy --profile jyogi` を実行します。
 
 ### 本番 DB のマイグレーション
 
@@ -257,8 +289,9 @@ API_KEY=<READER_API_KEY と同じ値>
 
 ### API キー・トークンの再発行
 
-- `READER_API_KEY`: `wrangler secret put READER_API_KEY` で変更し、3台のリーダーの `.env` を更新する（更新するまでそのリーダーは使えなくなる）
+- `READER_API_KEY`: `wrangler secret put READER_API_KEY --profile jyogi` で変更し、3台のリーダーの `.env` を更新する（更新するまでそのリーダーは使えなくなる）
 - `DISCORD_BOT_TOKEN`: Developer Portal で再発行し、Worker のシークレットと GitHub の Secrets を更新する
+- `CLOUDFLARE_API_TOKEN`（CI 用）: 2章の手順6と同じ権限で作り直し、GitHub の Secrets を更新して古いトークンを削除する
 
 ### 権限の管理
 
@@ -273,7 +306,7 @@ Neon の Free プランは月 100 CU-hours で、5分間クエリがないと自
 
 - 施錠アナウンスの Cron（毎分）は KV にキャッシュした設定を参照し、DB には問い合わせない
 - Web の部室状況の自動更新は、画面を操作している間だけ行う（5分間操作がないと止まる）
-- Hyperdrive のクエリキャッシュは無効だが、接続を保持しているだけでは Neon は停止を妨げられない（Neon はクエリの有無で判定する）
+- Hyperdrive のクエリキャッシュは無効だが、接続を保持しているだけでは Neon の自動停止は妨げられない（Neon はクエリの有無で判定する）
 
 定期的に DB へ問い合わせる処理（ポーリングや Cron）を追加する場合は、この点に注意してください。
 切り替え後しばらくは、Neon の管理画面で Compute の稼働時間が想定どおり（部室の利用時間帯だけ稼働している）か確認してください。

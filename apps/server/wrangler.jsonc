@@ -4,15 +4,16 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "jyogi-rooms",
+  // じょぎの Cloudflare アカウント。別のアカウントでログインしている場合は操作が失敗する（誤操作の防止）
+  "account_id": "12e144f38a1de932ccbfa59a5c79cc77",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
 
-  // 公開する URL は rooms.jyogi.net だけにする。
-  // カスタムドメインをここで宣言しておかないと、ダッシュボードで追加したドメインがデプロイ時に外れることがある。
-  // デプロイ時に割り当てられるため、DNS に同じ名前のレコード（旧システムの Tunnel など）があると失敗する。
-  // ローカル開発（pnpm dev）は --infer-origin-from-routes=false で、このドメインではなく localhost として動かす
-  "routes": [{ "pattern": "rooms.jyogi.net", "custom_domain": true }],
+  // 公開する URL はカスタムドメイン rooms.jyogi.net だけにする（workers.dev・プレビュー URL は無効）。
+  // カスタムドメイン（routes）はここに書かない。書くとデプロイのたびにドメインを設定し直すが、
+  // CI のトークン（この Worker だけの Editor 権限）にはドメインを変更する権限がない。
+  // routes がなければ、デプロイは既存のカスタムドメインに触れない（docs/operations.md 参照）
   "workers_dev": false,
   "preview_urls": false,
 
