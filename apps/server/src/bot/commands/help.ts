@@ -1,13 +1,11 @@
 // /help コマンド
-import { getBoolean } from "../options.ts";
 import type { Command } from "../types.ts";
-import { EPHEMERAL } from "../types.ts";
 
 const DESCRIPTION = [
   "Webアプリ「JyogiRooms」の一部機能をDiscordから利用できるBotです。",
   "",
   "`*` = 入力必須",
-  "`public` `False` で結果を自分だけに表示（`/call` `/help` 以外の全コマンド共通／デフォルト: 全員に表示）",
+  "`public` `False` で結果を自分だけに表示（`/call` `/cancel` `/edit` `/help` 以外の全コマンド共通／デフォルト: 全員に表示）",
   "",
   "### 📅 部室予約",
   "`/list` — 今後の予約一覧を表示（最大10件）",
@@ -19,6 +17,12 @@ const DESCRIPTION = [
   "　　*`start` 開始時刻（例: `10:00`, `10`）",
   "　　*`end` 終了時刻（例: `12:00`, `12`）",
   "　　`purpose` 利用目的（15文字以内）",
+  "`/cancel` — 自分の予約を取り消す（結果は自分だけに表示）",
+  "　　*`reservation` 対象の予約（入力欄に表示される候補から選択）",
+  "`/edit` — 自分の予約を変更（指定しなかった項目はそのまま／結果は自分だけに表示）",
+  "　　*`reservation` 対象の予約（候補から選択）",
+  "　　`date` `start` `end` `purpose` 変更後の値（書き方は `/reserve` と同じ）",
+  "　　※admin・manager は他の部員の予約も選べます",
   "",
   "### 🚪 部室状況",
   "`/status` — 部室の状況を確認",
@@ -39,7 +43,7 @@ const DESCRIPTION = [
   "　　`room` 部室番号（省略時は全部室）",
   "",
   "### 🌐 Webアプリ",
-  "予約の編集・削除、鍵の受け渡しなど、より詳細な操作はWebアプリをご利用ください",
+  "鍵の受け渡しなど、より詳細な操作はWebアプリをご利用ください",
   "https://rooms.jyogi.net",
   "",
   "### ❓ その他",
@@ -49,12 +53,10 @@ const DESCRIPTION = [
 
 export const helpCommand: Command = {
   name: "help",
-  async execute(ctx) {
-    // /help だけは、既定で本人にのみ表示する
-    const isPublic = getBoolean(ctx.interaction, "public") === true;
+  privateByDefault: true,
+  async execute() {
     return {
       embeds: [{ title: "📖 JyogiRooms Bot ヘルプ", description: DESCRIPTION, color: 0x0099ff }],
-      ...(isPublic ? {} : { flags: EPHEMERAL }),
     };
   },
 };

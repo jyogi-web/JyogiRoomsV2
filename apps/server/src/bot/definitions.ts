@@ -10,6 +10,15 @@ const PUBLIC_OPTION = {
   required: false,
 };
 
+/** 入力中に今後の予約が候補として表示される（値は予約 ID） */
+const RESERVATION_OPTION = {
+  name: "reservation",
+  description: "対象の予約（候補から選択）",
+  type: OptionType.INTEGER,
+  required: true,
+  autocomplete: true,
+};
+
 const ROOM_CHOICES = [
   { name: "1", value: "1" },
   { name: "2", value: "2" },
@@ -69,6 +78,37 @@ export const commandDefinitions = [
       },
       { name: "purpose", description: "利用目的 (任意)", type: OptionType.STRING, required: false },
       PUBLIC_OPTION,
+    ],
+  },
+  {
+    name: "cancel",
+    description: "自分の予約を取り消します（確認のボタンが表示されます）",
+    options: [RESERVATION_OPTION],
+  },
+  {
+    name: "edit",
+    description: "自分の予約を変更します（指定しなかった項目はそのまま）",
+    options: [
+      RESERVATION_OPTION,
+      {
+        name: "date",
+        description: "日付 (例: 12/25, 2026/01/01, today)",
+        type: OptionType.STRING,
+        required: false,
+      },
+      {
+        name: "start",
+        description: "開始時刻 (例: 13:00, 13)",
+        type: OptionType.STRING,
+        required: false,
+      },
+      {
+        name: "end",
+        description: "終了時刻 (例: 14:00, 14)",
+        type: OptionType.STRING,
+        required: false,
+      },
+      { name: "purpose", description: "利用目的", type: OptionType.STRING, required: false },
     ],
   },
   {

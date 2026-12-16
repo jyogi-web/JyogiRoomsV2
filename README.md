@@ -177,9 +177,12 @@ Push する前に `pnpm ready` が成功することを確認してください�
   pnpm bot status room=1 public=false
   pnpm bot reserve date=tomorrow start=13 end=15 purpose=勉強会
   pnpm bot me --user 900000000000000001   # 開発 太郎として実行
+  pnpm bot cancel --autocomplete reservation   # 入力中の候補を表示
+  pnpm bot --component reservation-cancel:12   # ボタンを押したことにする（custom_id は応答に表示される）
   ```
 
   本番と同じ署名検証を通るように、ローカル専用の鍵で署名して送信します。
+- ボタンは custom_id を「prefix:引数」の形にし、押されたときの処理（`ComponentHandler`）を prefix で選びます。ボタンは表示された本人以外からも押せる前提で、権限は処理の中で確認します。
 - 入退室や予約などの通知は、ローカルでは Discord に送信されず、`pnpm dev` のターミナルに内容が表示されます。
 - コマンドの定義を変更した場合、本番の Discord への登録は main に Push した後に CI が行います。
 

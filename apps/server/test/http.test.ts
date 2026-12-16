@@ -2,7 +2,10 @@
 import { describe, expect, test } from "vite-plus/test";
 import app from "../src/app.ts";
 import type { Env } from "../src/env.ts";
-import { InteractionType, ResponseType } from "../src/bot/types.ts";
+import { EPHEMERAL, InteractionType, OptionType, ResponseType } from "../src/bot/types.ts";
+import { createReservation, listUpcomingReservations } from "../src/domain/reservations.ts";
+import { findUserById } from "../src/domain/users.ts";
+import { DAY_MS, jstDateString } from "../src/lib/time.ts";
 import { TEST_DATABASE_URL, createUser, setupTestDb } from "./helpers.ts";
 
 const db = setupTestDb();
@@ -305,6 +308,195 @@ describe("Discord Bot", () => {
     expect(body.type).toBe(ResponseType.CHANNEL_MESSAGE);
     expect(body.data.embeds[0]!.title).toBe("🏠 部室状況");
     expect(body.data.embeds[0]!.description).toContain("第１部室");
+  });
+
+  describe("予約の取り消し・変更（/cancel /edit）", () => {
+    interface InteractionResponse {
+      type: number;
+      data: {
+        content?: string;
+        flags?: number;
+        components?: Array<{ components: Array<{ custom_id: string }> }>;
+        choices?: Array<{ name: string; value: number }>;
+      };
+    }
+
+    async function setup(overrides: Partial<Env> = {}) {
+      const keyPair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+        "sign",
+        "verify",
+      ])) as CryptoKeyPair;
+      const publicKey = Buffer.from(
+        await crypto.subtle.exportKey("raw", keyPair.publicKey),
+      ).toString("hex");
+      const env = makeEnv({ DISCORD_PUBLIC_KEY: publicKey, ...overrides });
+      return async (
+        discordId: string,
+        type: number,
+        data: object,
+        extra: object = {},
+      ): Promise<InteractionResponse> => {
+        const { text, headers } = await signedRequest(
+          {
+            id: "1",
+            type,
+            token: "t",
+            application_id: "a",
+            data,
+            member: { user: { id: discordId } },
+            ...extra,
+          },
+          keyPair,
+        );
+        const response = await request(
+          "/interactions",
+          { method: "POST", headers, body: text },
+          env,
+        );
+        return (await response.json()) as InteractionResponse;
+      };
+    }
+
+    /** 明日の予約を作り、予約者の Discord ID を返す */
+    async function reserve(userId: number, startTime: string, endTime: string) {
+      const event = await createReservation(db, {
+        userId,
+        input: {
+          date: jstDateString(new Date(Date.now() + DAY_MS)),
+          startTime,
+          endTime,
+          purpose: "勉強会",
+        },
+        notifyKeyHolders: false,
+        now: new Date(),
+      });
+      return event.reservation;
+    }
+
+    const discordIdOf = async (userId: number) => (await findUserById(db, userId))!.discordId!;
+
+    const reservationOption = (value: number | string, focused = false) => ({
+      name: "reservation",
+      type: OptionType.INTEGER,
+      value,
+      ...(focused ? { focused } : {}),
+    });
+
+    test("候補には自分の予約だけが出て、admin / manager には全員の予約が出る", async () => {
+      const interact = await setup();
+      const owner = await createUser(db);
+      const other = await createUser(db, { name: "他の部員" });
+      const manager = await createUser(db, { role: "manager" });
+      const own = await reserve(owner.id, "10:00", "11:00");
+      const others = await reserve(other.id, "13:00", "14:00");
+
+      const autocomplete = async (userId: number) => {
+        const body = await interact(
+          await discordIdOf(userId),
+          InteractionType.APPLICATION_COMMAND_AUTOCOMPLETE,
+          {
+            name: "cancel",
+            options: [reservationOption("", true)],
+          },
+        );
+        expect(body.type).toBe(ResponseType.AUTOCOMPLETE_RESULT);
+        return body.data.choices!;
+      };
+      expect((await autocomplete(owner.id)).map((c) => c.value)).toEqual([own.id]);
+      const all = await autocomplete(manager.id);
+      expect(all.map((c) => c.value)).toEqual([own.id, others.id]);
+      expect(all[1]!.name).toContain("他の部員");
+    });
+
+    test("じょぎの Discord サーバー以外からの候補の要求やボタンの操作には応じない", async () => {
+      const interact = await setup({ DISCORD_GUILD_ID: "100" });
+      const owner = await createUser(db);
+      const reservation = await reserve(owner.id, "10:00", "11:00");
+      const discordId = await discordIdOf(owner.id);
+
+      const autocomplete = await interact(
+        discordId,
+        InteractionType.APPLICATION_COMMAND_AUTOCOMPLETE,
+        { name: "cancel", options: [reservationOption("", true)] },
+        { guild_id: "999" },
+      );
+      expect(autocomplete.data.choices).toEqual([]);
+      const button = await interact(
+        discordId,
+        InteractionType.MESSAGE_COMPONENT,
+        { custom_id: `reservation-cancel:${reservation.id}`, component_type: 2 },
+        { guild_id: "999" },
+      );
+      expect(button.data.content).toContain("じょぎの Discord サーバーでのみ");
+      expect(await listUpcomingReservations(db, { now: new Date(), limit: 10 })).toHaveLength(1);
+    });
+
+    test("確認のボタンを押すと取り消され、他の部員が押しても取り消されない", async () => {
+      const interact = await setup();
+      const owner = await createUser(db);
+      const other = await createUser(db);
+      const reservation = await reserve(owner.id, "10:00", "11:00");
+
+      const confirm = await interact(
+        await discordIdOf(owner.id),
+        InteractionType.APPLICATION_COMMAND,
+        {
+          name: "cancel",
+          options: [reservationOption(reservation.id)],
+        },
+      );
+      expect(confirm.type).toBe(ResponseType.CHANNEL_MESSAGE);
+      expect(confirm.data.flags).toBe(EPHEMERAL);
+      expect(confirm.data.content).toContain("取り消しますか");
+      const customId = confirm.data.components![0]!.components[0]!.custom_id;
+
+      const press = (discordId: string) =>
+        interact(discordId, InteractionType.MESSAGE_COMPONENT, {
+          custom_id: customId,
+          component_type: 2,
+        });
+      const denied = await press(await discordIdOf(other.id));
+      expect(denied.type).toBe(ResponseType.UPDATE_MESSAGE);
+      expect(denied.data.content).toContain("他のユーザーの予約");
+      expect(await listUpcomingReservations(db, { now: new Date(), limit: 10 })).toHaveLength(1);
+
+      const done = await press(await discordIdOf(owner.id));
+      expect(done.type).toBe(ResponseType.UPDATE_MESSAGE);
+      expect(done.data.content).toContain("予約を取り消しました");
+      expect(done.data.components).toEqual([]);
+      expect(await listUpcomingReservations(db, { now: new Date(), limit: 10 })).toEqual([]);
+
+      // 取り消し済みの予約のボタンをもう一度押した場合
+      expect((await press(await discordIdOf(owner.id))).data.content).toContain(
+        "予約が見つかりません",
+      );
+    });
+
+    test("/edit は指定した項目だけを変更する", async () => {
+      const interact = await setup();
+      const owner = await createUser(db);
+      const reservation = await reserve(owner.id, "10:00", "11:00");
+
+      const body = await interact(
+        await discordIdOf(owner.id),
+        InteractionType.APPLICATION_COMMAND,
+        {
+          name: "edit",
+          options: [
+            reservationOption(reservation.id),
+            { name: "end", type: OptionType.STRING, value: "12:30" },
+          ],
+        },
+      );
+      expect(body.data.flags).toBe(EPHEMERAL);
+      expect(body.data.content).toContain("予約を変更しました");
+      const [updated] = await listUpcomingReservations(db, { now: new Date(), limit: 10 });
+      expect(updated).toMatchObject({
+        startAt: reservation.startAt,
+        endAt: new Date(reservation.startAt.getTime() + 150 * 60_000),
+        purpose: "勉強会",
+      });
+    });
   });
 });
 

@@ -14,6 +14,12 @@ export const getInteger = (i: Interaction, name: string) =>
 export const getBoolean = (i: Interaction, name: string) =>
   (option(i, name, OptionType.BOOLEAN) as boolean | undefined) ?? null;
 
+/** オートコンプリートで入力中の文字列 */
+export function getFocusedValue(interaction: Interaction) {
+  const focused = interaction.data?.options?.find((o) => o.focused);
+  return focused?.value === undefined ? "" : String(focused.value);
+}
+
 export function reply(content: string): MessageData {
   return { content };
 }
