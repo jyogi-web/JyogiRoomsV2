@@ -17,7 +17,7 @@ import { displayNameOf, getUserSummariesByIds, isAdminOrManager } from "./users.
 import { logError } from "../lib/log.ts";
 
 /** 退室方法（room_visits.source に保存する値） */
-export type ExitSource = "nfc" | "web" | "forced" | "room_close";
+export type ExitSource = "nfc" | "web" | "discord" | "forced" | "room_close";
 /** 入室方法 */
 export type EnterSource = "nfc" | "web";
 
@@ -367,7 +367,13 @@ export async function toggleByCard(tx: Db, args: { roomId: number; userId: numbe
  */
 export async function exitRoom(
   db: Db,
-  args: { roomId: number; userId: number; actor: Actor; now: Date; source?: "web" | "nfc" },
+  args: {
+    roomId: number;
+    userId: number;
+    actor: Actor;
+    now: Date;
+    source?: "web" | "nfc" | "discord";
+  },
 ) {
   const isProxy = args.actor.id !== args.userId;
   if (isProxy && !(isAdminOrManager(args.actor) || args.actor.role === "observer")) {

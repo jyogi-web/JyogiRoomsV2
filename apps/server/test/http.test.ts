@@ -3,7 +3,10 @@ import { describe, expect, test } from "vite-plus/test";
 import app from "../src/app.ts";
 import type { Env } from "../src/env.ts";
 import { EPHEMERAL, InteractionType, OptionType, ResponseType } from "../src/bot/types.ts";
+import { eq } from "drizzle-orm";
+import { roomVisits } from "../src/db/schema.ts";
 import { createReservation, listUpcomingReservations } from "../src/domain/reservations.ts";
+import { currentVisitOf, enterRoom } from "../src/domain/rooms.ts";
 import { findUserById } from "../src/domain/users.ts";
 import { DAY_MS, jstDateString } from "../src/lib/time.ts";
 import { TEST_DATABASE_URL, createUser, setupTestDb } from "./helpers.ts";
@@ -496,6 +499,27 @@ describe("Discord Bot", () => {
         endAt: new Date(reservation.startAt.getTime() + 150 * 60_000),
         purpose: "勉強会",
       });
+    });
+
+    test("/exit は本人を入室中の部室から退室させ、退室方法を Discord と記録する", async () => {
+      const interact = await setup();
+      const user = await createUser(db);
+      const discordId = await discordIdOf(user.id);
+      const exit = () => interact(discordId, InteractionType.APPLICATION_COMMAND, { name: "exit" });
+
+      expect((await exit()).data.content).toContain("入室していません");
+
+      await enterRoom(db, { roomId: 2, userId: user.id, source: "nfc", now: new Date() });
+      const body = await exit();
+      expect(body.data.flags).toBe(EPHEMERAL);
+      expect(body.data.content).toContain("第２部室から退室しました");
+      expect(body.data.content).toContain("閉室");
+      expect(await currentVisitOf(db, user.id)).toBeNull();
+      const [visit] = await db
+        .select({ source: roomVisits.source })
+        .from(roomVisits)
+        .where(eq(roomVisits.userId, user.id));
+      expect(visit!.source).toBe("discord");
     });
   });
 });

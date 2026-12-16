@@ -46,6 +46,7 @@ const ACTION_EMOJIS = {
 const EXIT_SOURCE_LABELS: Record<Exclude<ExitSource, "forced">, string> = {
   nfc: "NFCタッチ",
   web: "Webアプリ",
+  discord: "Discord",
   room_close: "閉室時の一斉退室",
 };
 

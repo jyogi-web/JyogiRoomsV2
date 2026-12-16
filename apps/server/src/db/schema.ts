@@ -304,7 +304,7 @@ export const roomStatuses = pgTable(
 
 /**
  * 入退室の記録。exited_at が NULL の行が「在室中」。
- * source は退室方法を表す（nfc / web / forced / room_close）。入室時は入室方法を仮に入れておき、
+ * source は退室方法を表す（nfc / web / discord / forced / room_close）。入室時は入室方法を仮に入れておき、
  * 退室時に退室方法で上書きする（旧システムと同じ運用）。
  */
 export const roomVisits = pgTable(

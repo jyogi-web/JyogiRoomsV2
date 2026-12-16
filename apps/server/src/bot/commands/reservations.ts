@@ -1,7 +1,6 @@
 // 予約に関するコマンド: /list /check /reserve /cancel /edit
 import type { Db } from "../../db/client.ts";
-import { sendMessages } from "../../discord/notifier.ts";
-import type { Reservation, ReservationEvent } from "../../domain/reservations.ts";
+import type { Reservation } from "../../domain/reservations.ts";
 import {
   createReservation,
   deleteReservation,
@@ -10,11 +9,11 @@ import {
   listUpcomingReservations,
   updateReservation,
 } from "../../domain/reservations.ts";
-import { findUserByDiscordId, isAdminOrManager } from "../../domain/users.ts";
+import { isAdminOrManager } from "../../domain/users.ts";
 import { AppError } from "../../lib/errors.ts";
-import { logError } from "../../lib/log.ts";
 import { DAY_MS, jstDateString, jstTimeString } from "../../lib/time.ts";
-import { prepareMessages } from "../../notify.ts";
+import type { Found, User } from "../account.ts";
+import { findActor, notify } from "../account.ts";
 import {
   formatFullDate,
   formatMonthDay,
@@ -33,40 +32,10 @@ import type { Command, CommandContext, ComponentHandler, MessageData } from "../
 import { ButtonStyle, ComponentType } from "../types.ts";
 
 const MAX_LENGTH = 4096;
-const WEB_URL = "https://rooms.jyogi.net";
 
 /** 指定した日（JST）の予約。予約は日をまたがないため、開始日で数える */
 function reservationsOfDay(db: Db, dayStart: Date) {
   return listReservations(db, { from: dayStart, to: new Date(dayStart.getTime() + DAY_MS) });
-}
-
-/** 見つかった値か、見つからなかったときに利用者へ返すメッセージ */
-type Found<T> = { ok: true; value: T } | { ok: false; error: MessageData };
-
-type User = NonNullable<Awaited<ReturnType<typeof findUserByDiscordId>>>;
-
-/** 実行した人の Rooms アカウント */
-async function findActor(ctx: CommandContext, db: Db): Promise<Found<User>> {
-  const user = ctx.discordUserId ? await findUserByDiscordId(db, ctx.discordUserId) : null;
-  if (!user) {
-    return {
-      ok: false,
-      error: reply(
-        `Rooms のアカウントが見つかりません。先に Web アプリ（${WEB_URL}）にログインしてください。`,
-      ),
-    };
-  }
-  return { ok: true, value: user };
-}
-
-/** 通知を応答の後に送る（通知の失敗で、成立した操作をエラーにしない） */
-async function notify(ctx: CommandContext, db: Db, event: ReservationEvent) {
-  try {
-    const messages = await prepareMessages(db, ctx.env, [event], ctx.now);
-    ctx.waitUntil(sendMessages(ctx.env, messages));
-  } catch (error) {
-    logError("通知の準備に失敗しました", error);
-  }
 }
 
 /** 12/25(木) 13:00 ~ 15:00 */
@@ -187,7 +156,7 @@ export const reserveCommand: Command = {
         notifyKeyHolders: true,
         now: ctx.now,
       });
-      await notify(ctx, db, event);
+      await notify(ctx, db, [event]);
 
       const r = event.reservation;
       return reply(`予約を作成しました！\n📅 **${periodText(r)}**\n📝 ${r.purpose || "なし"}`);
@@ -329,7 +298,7 @@ export const reservationComponents: Array<ComponentHandler> = [
           return { ...actor.error, components: [] };
         }
         const event = await deleteReservation(db, { id, actor: actor.value });
-        await notify(ctx, db, event);
+        await notify(ctx, db, [event]);
         return {
           content: `予約を取り消しました。\n${summaryText(event.reservation)}`,
           components: [],
@@ -390,7 +359,7 @@ export const editCommand: Command = {
         actor: user,
         now: ctx.now,
       });
-      await notify(ctx, db, event);
+      await notify(ctx, db, [event]);
       return reply(`予約を変更しました。\n${summaryText(event.reservation)}`);
     }, "予約を変更できませんでした。");
   },

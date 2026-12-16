@@ -14,7 +14,7 @@ import {
   reservationComponents,
   reserveCommand,
 } from "./commands/reservations.ts";
-import { callCommand, keyCommand, statusCommand } from "./commands/rooms.ts";
+import { callCommand, exitCommand, keyCommand, statusCommand } from "./commands/rooms.ts";
 import { meCommand, rankCommand } from "./commands/stats.ts";
 import { helpCommand } from "./commands/help.ts";
 import { getBoolean } from "./options.ts";
@@ -39,6 +39,7 @@ export const commands: Array<Command> = [
   callCommand,
   helpCommand,
   statusCommand,
+  exitCommand,
   rankCommand,
   meCommand,
 ];

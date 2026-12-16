@@ -165,6 +165,10 @@ export const commandDefinitions = [
     ],
   },
   {
+    name: "exit",
+    description: "入室中の部室から退室します（学生証のタッチし忘れに）",
+  },
+  {
     name: "rank",
     description: "部室の訪問回数・滞在時間ランキングを表示します",
     options: [

@@ -1,9 +1,11 @@
-// 部室・鍵に関するコマンド: /status /key /call
+// 部室・鍵に関するコマンド: /status /exit /key /call
 import type { RoomKeys } from "../../domain/keys.ts";
 import { listKeys } from "../../domain/keys.ts";
 import type { RoomStatus } from "../../domain/rooms.ts";
-import { getRoomStatuses } from "../../domain/rooms.ts";
+import { currentVisitOf, exitRoom, getRoomStatuses } from "../../domain/rooms.ts";
+import { AppError } from "../../lib/errors.ts";
 import { recordView } from "../../view-logs.ts";
+import { findActor, notify } from "../account.ts";
 import { formatTime, getString, mentionOf, reply, replyEmbed } from "../options.ts";
 import type { Command } from "../types.ts";
 
@@ -66,6 +68,48 @@ export const statusCommand: Command = {
       description += section;
     }
     return replyEmbed("🏠 部室状況", description, undefined, ctx.now);
+  },
+};
+
+/**
+ * 本人の退室。在室できる部室は1人1室のため、部室の指定はいらない。
+ * 学生証のタッチし忘れを後から直す用途なので、確認のボタンは出さない（入室は学生証でやり直せる）。
+ */
+export const exitCommand: Command = {
+  name: "exit",
+  privateByDefault: true,
+  async execute(ctx) {
+    const db = await ctx.db();
+    const actor = await findActor(ctx, db);
+    if (!actor.ok) {
+      return actor.error;
+    }
+    const user = actor.value;
+    const visit = await currentVisitOf(db, user.id);
+    if (!visit) {
+      return reply("現在どの部室にも入室していません。");
+    }
+    try {
+      const events = await exitRoom(db, {
+        roomId: visit.roomId,
+        userId: user.id,
+        actor: user,
+        now: ctx.now,
+        source: "discord",
+      });
+      await notify(ctx, db, events);
+      const room = events[0]!.room;
+      const closed = events.some((e) => e.type === "room_closed");
+      return reply(
+        `${room.name}から退室しました。${closed ? "\n最後の退室だったため、閉室にしました。" : ""}`,
+      );
+    } catch (error) {
+      // 調べた後に学生証のタッチなどで既に退室していた場合
+      if (error instanceof AppError) {
+        return reply(`退室できませんでした。\n・${error.message}`);
+      }
+      throw error;
+    }
   },
 };
 

@@ -2,6 +2,7 @@
 const LABELS: Record<string, string> = {
   nfc: "NFC",
   web: "Web",
+  discord: "Discord",
   forced: "代理退室",
   room_close: "一斉退室",
 };
