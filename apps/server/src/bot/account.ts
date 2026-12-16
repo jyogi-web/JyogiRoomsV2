@@ -3,6 +3,7 @@ import type { Db } from "../db/client.ts";
 import type { NotificationEvent } from "../discord/notifier.ts";
 import { sendMessages } from "../discord/notifier.ts";
 import { findUserByDiscordId } from "../domain/users.ts";
+import { AppError } from "../lib/errors.ts";
 import { logError } from "../lib/log.ts";
 import { prepareMessages } from "../notify.ts";
 import { reply } from "./options.ts";
@@ -27,6 +28,24 @@ export async function findActor(ctx: CommandContext, db: Db): Promise<Found<User
     };
   }
   return { ok: true, value: user };
+}
+
+/**
+ * 業務エラー（権限がない・対象が見つからない・時間が重複しているなど）を利用者向けのメッセージにする。
+ * ボタンから呼ばれた場合も、ボタンを消して結果だけを表示する。
+ */
+export async function replyOnAppError(
+  run: () => Promise<MessageData>,
+  failure: string,
+): Promise<MessageData> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof AppError) {
+      return { content: `${failure}\n・${error.message}`, components: [] };
+    }
+    throw error;
+  }
 }
 
 /** 通知を応答の後に送る（通知の失敗で、成立した操作をエラーにしない） */

@@ -13,7 +13,7 @@ import { isAdminOrManager } from "../../domain/users.ts";
 import { AppError } from "../../lib/errors.ts";
 import { DAY_MS, jstDateString, jstTimeString } from "../../lib/time.ts";
 import type { Found, User } from "../account.ts";
-import { findActor, notify } from "../account.ts";
+import { findActor, notify, replyOnAppError } from "../account.ts";
 import {
   formatFullDate,
   formatMonthDay,
@@ -28,7 +28,7 @@ import {
   reply,
   replyEmbed,
 } from "../options.ts";
-import type { Command, CommandContext, ComponentHandler, MessageData } from "../types.ts";
+import type { Command, CommandContext, ComponentHandler } from "../types.ts";
 import { ButtonStyle, ComponentType } from "../types.ts";
 
 const MAX_LENGTH = 4096;
@@ -224,21 +224,6 @@ async function findTarget(
     return { ok: false, error: reply("他のユーザーの予約は編集・削除できません。") };
   }
   return { ok: true, value: { user, reservation } };
-}
-
-/** 業務エラー（予約がない・権限がない・時間が重複しているなど）を利用者向けのメッセージにする */
-async function replyOnAppError(
-  run: () => Promise<MessageData>,
-  failure: string,
-): Promise<MessageData> {
-  try {
-    return await run();
-  } catch (error) {
-    if (error instanceof AppError) {
-      return { content: `${failure}\n・${error.message}`, components: [] };
-    }
-    throw error;
-  }
 }
 
 const CANCEL_PREFIX = "reservation-cancel";

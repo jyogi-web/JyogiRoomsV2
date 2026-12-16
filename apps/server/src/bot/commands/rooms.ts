@@ -1,13 +1,15 @@
-// 部室・鍵に関するコマンド: /status /exit /key /call
+// 部室・鍵に関するコマンド: /status /exit /key /give /call
 import type { RoomKeys } from "../../domain/keys.ts";
-import { listKeys } from "../../domain/keys.ts";
+import { listKeys, transferKey } from "../../domain/keys.ts";
+import { findUserByDiscordId } from "../../domain/users.ts";
 import type { RoomStatus } from "../../domain/rooms.ts";
 import { currentVisitOf, exitRoom, getRoomStatuses } from "../../domain/rooms.ts";
 import { AppError } from "../../lib/errors.ts";
 import { recordView } from "../../view-logs.ts";
-import { findActor, notify } from "../account.ts";
-import { formatTime, getString, mentionOf, reply, replyEmbed } from "../options.ts";
-import type { Command } from "../types.ts";
+import { findActor, notify, replyOnAppError } from "../account.ts";
+import { formatTime, getString, getUserId, mentionOf, reply, replyEmbed } from "../options.ts";
+import type { Command, ComponentHandler } from "../types.ts";
+import { ButtonStyle, ComponentType } from "../types.ts";
 
 const MAX_LENGTH = 4096;
 
@@ -152,6 +154,122 @@ export const keyCommand: Command = {
     return replyEmbed("🔑 鍵持ち一覧", description, undefined, ctx.now);
   },
 };
+
+const GIVE_PREFIX = "key-give";
+const GIVE_KEEP_PREFIX = "key-keep";
+
+/**
+ * 自分の鍵を他の部員に渡す。渡す相手を取り違えると戻すのに相手の操作が必要になるため、
+ * ボタンで確認してから譲渡する。admin / manager による代理の譲渡は Web で行う。
+ */
+export const giveCommand: Command = {
+  name: "give",
+  privateByDefault: true,
+  async execute(ctx) {
+    const targetDiscordId = getUserId(ctx.interaction, "to");
+    const roomInput = getString(ctx.interaction, "room");
+    if (!targetDiscordId) {
+      return reply("鍵を渡す相手を指定してください。");
+    }
+    const db = await ctx.db();
+    const actor = await findActor(ctx, db);
+    if (!actor.ok) {
+      return actor.error;
+    }
+    const user = actor.value;
+    const target = await findUserByDiscordId(db, targetDiscordId);
+    if (!target) {
+      return reply("指定した相手の Rooms のアカウントが見つかりません。");
+    }
+    if (target.id === user.id) {
+      return reply("自分自身には渡せません。");
+    }
+
+    // 部室の指定がなく、持っている鍵が1つだけならその部室の鍵を渡す
+    const rooms = (await listKeys(db)).filter((r) => r.keys.some((k) => k.holder?.id === user.id));
+    const room = roomInput
+      ? rooms.find((r) => r.room.id === Number.parseInt(roomInput, 10))
+      : rooms.length === 1
+        ? rooms[0]
+        : undefined;
+    if (!room) {
+      if (rooms.length === 0) {
+        return reply("鍵を持っていません。");
+      }
+      if (roomInput) {
+        return reply(`第${roomInput}部室の鍵を持っていません。`);
+      }
+      return reply("複数の部室の鍵を持っています。`room` で部室を指定してください。");
+    }
+    if (room.keys.some((k) => k.holder?.id === target.id)) {
+      return reply(`${target.displayName}さんは既に${room.room.name}の鍵を持っています。`);
+    }
+
+    return {
+      content: `${room.room.name}（${room.room.roomNumber}）の鍵を ${mentionOf(target)} に渡しますか？`,
+      components: [
+        {
+          type: ComponentType.ACTION_ROW,
+          components: [
+            {
+              type: ComponentType.BUTTON,
+              style: ButtonStyle.PRIMARY,
+              label: "渡す",
+              // 押した人ではなく、確認を表示した時点の所持者から渡す（権限は domain で確認する）
+              custom_id: `${GIVE_PREFIX}:${room.room.id}:${user.id}:${target.id}`,
+            },
+            {
+              type: ComponentType.BUTTON,
+              style: ButtonStyle.SECONDARY,
+              label: "やめる",
+              custom_id: GIVE_KEEP_PREFIX,
+            },
+          ],
+        },
+      ],
+    };
+  },
+};
+
+export const keyComponents: Array<ComponentHandler> = [
+  {
+    prefix: GIVE_PREFIX,
+    async execute(ctx, arg) {
+      const [roomId, fromUserId, toUserId] = arg.split(":").map(Number);
+      if (![roomId, fromUserId, toUserId].every((n) => Number.isSafeInteger(n))) {
+        return { content: "鍵を渡せませんでした。", components: [] };
+      }
+      const db = await ctx.db();
+      return replyOnAppError(async () => {
+        const actor = await findActor(ctx, db);
+        if (!actor.ok) {
+          return { ...actor.error, components: [] };
+        }
+        const event = await transferKey(db, {
+          roomId: roomId!,
+          fromUserId: fromUserId!,
+          toUserId: toUserId!,
+          actor: actor.value,
+          now: ctx.now,
+        });
+        if (event.type !== "key_transferred") {
+          throw new Error(`unexpected event ${event.type}`);
+        }
+        await notify(ctx, db, [event]);
+        return {
+          content: `${event.room.name}（${event.room.roomNumber}）の鍵を ${mentionOf(event.to)} に渡しました。`,
+          components: [],
+        };
+      }, "鍵を渡せませんでした。");
+    },
+  },
+  {
+    prefix: GIVE_KEEP_PREFIX,
+    async execute() {
+      return { content: "鍵を渡すのをやめました。", components: [] };
+    },
+  },
+];
 
 export const callCommand: Command = {
   name: "call",

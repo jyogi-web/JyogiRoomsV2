@@ -21,7 +21,8 @@ export const ResponseType = {
   UPDATE_MESSAGE: 7,
   AUTOCOMPLETE_RESULT: 8,
 } as const;
-export const OptionType = { STRING: 3, INTEGER: 4, BOOLEAN: 5 } as const;
+/** USER の値は選ばれたユーザーの Discord ID（文字列） */
+export const OptionType = { STRING: 3, INTEGER: 4, BOOLEAN: 5, USER: 6 } as const;
 export const ComponentType = { ACTION_ROW: 1, BUTTON: 2 } as const;
 export const ButtonStyle = { PRIMARY: 1, SECONDARY: 2, SUCCESS: 3, DANGER: 4 } as const;
 /** 実行した本人にだけ表示する */

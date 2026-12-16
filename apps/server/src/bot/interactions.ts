@@ -14,7 +14,14 @@ import {
   reservationComponents,
   reserveCommand,
 } from "./commands/reservations.ts";
-import { callCommand, exitCommand, keyCommand, statusCommand } from "./commands/rooms.ts";
+import {
+  callCommand,
+  exitCommand,
+  giveCommand,
+  keyCommand,
+  keyComponents,
+  statusCommand,
+} from "./commands/rooms.ts";
 import { meCommand, rankCommand } from "./commands/stats.ts";
 import { helpCommand } from "./commands/help.ts";
 import { getBoolean } from "./options.ts";
@@ -36,6 +43,7 @@ export const commands: Array<Command> = [
   cancelCommand,
   editCommand,
   keyCommand,
+  giveCommand,
   callCommand,
   helpCommand,
   statusCommand,
@@ -44,7 +52,10 @@ export const commands: Array<Command> = [
   meCommand,
 ];
 
-export const componentHandlers: Array<ComponentHandler> = [...reservationComponents];
+export const componentHandlers: Array<ComponentHandler> = [
+  ...reservationComponents,
+  ...keyComponents,
+];
 
 /** Discord は3秒以内の応答を求めるため、それまでに終わらなければ「考え中」を返して後から編集する */
 const DIRECT_RESPONSE_TIMEOUT_MS = 2500;

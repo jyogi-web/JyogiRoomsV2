@@ -126,6 +126,20 @@ export const commandDefinitions = [
     ],
   },
   {
+    name: "give",
+    description: "自分の鍵を他の部員に渡します（確認のボタンが表示されます）",
+    options: [
+      { name: "to", description: "鍵を渡す相手", type: OptionType.USER, required: true },
+      {
+        name: "room",
+        description: "部室番号（持っている鍵が1つなら省略できます）",
+        type: OptionType.STRING,
+        required: false,
+        choices: ROOM_CHOICES,
+      },
+    ],
+  },
+  {
     name: "call",
     description: "指定した部室の鍵持ちをメンションして通知します",
     options: [

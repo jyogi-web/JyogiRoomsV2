@@ -13,6 +13,9 @@ export const getInteger = (i: Interaction, name: string) =>
   (option(i, name, OptionType.INTEGER) as number | undefined) ?? null;
 export const getBoolean = (i: Interaction, name: string) =>
   (option(i, name, OptionType.BOOLEAN) as boolean | undefined) ?? null;
+/** 選ばれたユーザーの Discord ID */
+export const getUserId = (i: Interaction, name: string) =>
+  (option(i, name, OptionType.USER) as string | undefined) ?? null;
 
 /** オートコンプリートで入力中の文字列 */
 export function getFocusedValue(interaction: Interaction) {

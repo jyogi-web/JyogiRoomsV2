@@ -5,11 +5,12 @@ import type { Env } from "../src/env.ts";
 import { EPHEMERAL, InteractionType, OptionType, ResponseType } from "../src/bot/types.ts";
 import { eq } from "drizzle-orm";
 import { roomVisits } from "../src/db/schema.ts";
+import { keyHoldersOf } from "../src/domain/keys.ts";
 import { createReservation, listUpcomingReservations } from "../src/domain/reservations.ts";
 import { currentVisitOf, enterRoom } from "../src/domain/rooms.ts";
 import { findUserById } from "../src/domain/users.ts";
 import { DAY_MS, jstDateString } from "../src/lib/time.ts";
-import { TEST_DATABASE_URL, createUser, setupTestDb } from "./helpers.ts";
+import { TEST_DATABASE_URL, createUser, giveKey, setupTestDb } from "./helpers.ts";
 
 const db = setupTestDb();
 
@@ -520,6 +521,48 @@ describe("Discord Bot", () => {
         .from(roomVisits)
         .where(eq(roomVisits.userId, user.id));
       expect(visit!.source).toBe("discord");
+    });
+
+    test("/give は確認のボタンで自分の鍵を渡し、他の部員が押しても渡されない", async () => {
+      const interact = await setup();
+      const holder = await createUser(db);
+      const receiver = await createUser(db, { name: "受け取る部員" });
+      const other = await createUser(db);
+      const give = async (userId: number, options: Array<object>) =>
+        interact(await discordIdOf(userId), InteractionType.APPLICATION_COMMAND, {
+          name: "give",
+          options,
+        });
+      const to = { name: "to", type: OptionType.USER, value: await discordIdOf(receiver.id) };
+      const holdersOf = async (roomId: number) => (await keyHoldersOf(db, roomId)).map((u) => u.id);
+
+      expect((await give(holder.id, [to])).data.content).toContain("鍵を持っていません");
+
+      // 鍵が1つなら部室を省略できる。複数なら部室の指定が必要
+      await giveKey(db, 2, holder.id);
+      const confirm = await give(holder.id, [to]);
+      expect(confirm.data.flags).toBe(EPHEMERAL);
+      expect(confirm.data.content).toContain("第２部室");
+      await giveKey(db, 3, holder.id);
+      expect((await give(holder.id, [to])).data.content).toContain("`room` で部室を指定");
+
+      const press = async (userId: number) =>
+        interact(await discordIdOf(userId), InteractionType.MESSAGE_COMPONENT, {
+          custom_id: confirm.data.components![0]!.components[0]!.custom_id,
+          component_type: 2,
+        });
+      expect((await press(other.id)).data.content).toContain("鍵を渡せませんでした");
+      expect(await holdersOf(2)).toEqual([holder.id]);
+
+      const done = await press(holder.id);
+      expect(done.type).toBe(ResponseType.UPDATE_MESSAGE);
+      expect(done.data.content).toContain("渡しました");
+      expect(await holdersOf(2)).toEqual([receiver.id]);
+      expect(await holdersOf(3)).toEqual([holder.id]);
+
+      // 渡した後にもう一度押しても、二重に渡されない
+      expect((await press(holder.id)).data.content).toContain("鍵を渡せませんでした");
+      expect(await holdersOf(2)).toEqual([receiver.id]);
     });
   });
 });
