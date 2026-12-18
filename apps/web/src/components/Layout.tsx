@@ -20,6 +20,7 @@ function useNavItems(): NavItem[] {
   const items: NavItem[] = [
     { to: "/", icon: "home", label: "ホーム" },
     { to: "/rooms", icon: "door", label: "部室状況" },
+    { to: "/games", icon: "game", label: "ゲーム", matchPrefix: true },
     { to: "/reservations", icon: "calendar", label: "部室予約", matchPrefix: true },
   ];
   // 鍵の所持者と管理者のみ鍵管理を表示する

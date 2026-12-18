@@ -7,13 +7,14 @@ import { ReservationRow } from "../components/ReservationItem.tsx";
 import { OpenBadge, UnknownBadge } from "../components/RoomBadge.tsx";
 import { UserAvatar } from "../components/UserAvatar.tsx";
 import { useMe } from "../lib/auth.tsx";
-import { useRoomsQuery, useUpcomingReservationsQuery } from "../lib/queries.ts";
+import { useGameStatusQuery, useRoomsQuery, useUpcomingReservationsQuery } from "../lib/queries.ts";
 
 const MAX_AVATARS = 5;
 
 export function DashboardPage() {
   const me = useMe();
   const rooms = useRoomsQuery();
+  const games = useGameStatusQuery();
   const reservations = useUpcomingReservationsQuery();
 
   return (
@@ -67,6 +68,33 @@ export function DashboardPage() {
                   <UnknownBadge />
                 </div>
               ),
+            )}
+          </div>
+        )}
+      </QueryState>
+
+      <div className="my-6 h-px bg-gray-200" />
+
+      <h2 className="text-xl font-bold text-gray-800">🎮 ゲーム状況</h2>
+      <QueryState query={games}>
+        {(data) => (
+          <div className="grid max-w-lg gap-2">
+            {data.sessions.map((s) => (
+              <Link key={s.id} to="/games" className="card flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate font-bold text-gray-800">{s.game.name}</span>
+                <span className="shrink-0 text-sm text-gray-600">{s.participants.length}人</span>
+              </Link>
+            ))}
+            {data.sessions.length === 0 && (
+              <div className="card py-8 text-center text-gray-500">
+                プレイ中のゲームはありません
+              </div>
+            )}
+            {/* 報告し忘れを減らすため、第２部室にいてゲームに参加していない人に案内する */}
+            {data.isInside && !data.sessions.some((s) => s.isJoined) && (
+              <Link to="/games" className="btn btn-primary">
+                ゲームを始める・参加する
+              </Link>
             )}
           </div>
         )}

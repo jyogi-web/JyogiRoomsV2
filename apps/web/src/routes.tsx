@@ -17,6 +17,8 @@ import { AdminViewLogsPage } from "./pages/admin/AdminViewLogsPage.tsx";
 import { AppUpdatesPage } from "./pages/AppUpdatesPage.tsx";
 import { CardPage } from "./pages/CardPage.tsx";
 import { DashboardPage } from "./pages/DashboardPage.tsx";
+import { GameHistoryPage } from "./pages/games/GameHistoryPage.tsx";
+import { GamesPage } from "./pages/games/GamesPage.tsx";
 import { KeyAssignPage } from "./pages/keys/KeyAssignPage.tsx";
 import { KeysPage } from "./pages/keys/KeysPage.tsx";
 import { KeyTransferPage } from "./pages/keys/KeyTransferPage.tsx";
@@ -43,6 +45,8 @@ export const router = createBrowserRouter([
       { path: "/", element: <DashboardPage /> },
       { path: "/rooms", element: <RoomStatusPage /> },
       { path: "/rooms/logs", element: <VisitLogsPage /> },
+      { path: "/games", element: <GamesPage /> },
+      { path: "/games/history", element: <GameHistoryPage /> },
       { path: "/reservations", element: <ReservationsPage /> },
       { path: "/reservations/new", element: <ReservationNewPage /> },
       { path: "/reservations/date/:date", element: <ReservationDatePage /> },

@@ -3,7 +3,7 @@
 福岡工業大学 情報技術研究部（じょぎ）の部室管理システム
 
 学生証を利用した入退室管理や、部室の開閉状況、鍵の所持者、
-予約状況などをWebとDiscordから確認できます
+予約状況、第二部室のゲーム状況などをWebとDiscordから確認できます
 
 ## 開発背景
 
@@ -78,7 +78,7 @@ apps/
 │       └── lib/              API 呼び出し・ログイン状態・日時の表示など
 └── server/                   サーバー（Cloudflare Worker）
     ├── src/
-    │   ├── domain/           業務ロジック（入退室・学生証・鍵・予約・統計）
+    │   ├── domain/           業務ロジック（入退室・学生証・鍵・予約・統計・ゲーム状況）
     │   ├── routes/           API の定義（Web 向け・管理・リーダー・ログイン）
     │   ├── bot/              Discord Bot（commands/ にコマンドの処理、definitions.ts に定義）
     │   ├── discord/          Discord への通知・API 呼び出し
@@ -177,6 +177,7 @@ Push する前に `pnpm ready` が成功することを確認してください�
   pnpm bot status room=1 public=false
   pnpm bot reserve date=tomorrow start=13 end=15 purpose=勉強会
   pnpm bot me --user 900000000000000001   # 開発 太郎として実行
+  pnpm bot game now                       # サブコマンド
   pnpm bot cancel --autocomplete reservation   # 入力中の候補を表示
   pnpm bot --component reservation-cancel:12   # ボタンを押したことにする（custom_id は応答に表示される）
   ```
@@ -229,6 +230,17 @@ Content-Type: application/json
 
 レスポンスは `{"action":"enter"|"exit"|"registration", "user":{...}, ...}`、エラー時は `{"error":"..."}` です。
 通信エラーで再送する場合は、同じタッチに同じ `Idempotency-Key` ヘッダーを付けると、入退室が二重に反転しません（任意）。
+
+### ゲーム状況の動作確認
+
+開始・参加は第２部室に入室中の人だけができるため、先に入室させます（`pnpm dev` を起動した状態で実行）。
+
+```bash
+pnpm touch 2 DEV00000003           # 部員 一郎が第２部室に入室（もう一度実行すると退室し、ゲームからも抜ける）
+```
+
+部室の退室・閉室とゲームの終了は、同じトランザクションで更新します（`domain/rooms.ts` から `domain/game-sessions.ts` を呼び出す）。
+部室のゲーム機の近くには、`https://rooms.jyogi.net/games` を開く QR コードを貼って使います（URL から作った QR コードを印刷するだけで、設定は不要です）。
 
 ## トラブルシューティング
 

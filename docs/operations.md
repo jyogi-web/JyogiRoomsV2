@@ -25,7 +25,7 @@
 | `DISCORD_CLIENT_ID` | `wrangler.jsonc` の `vars` | Discord アプリケーションの ID。設定済み |
 | `DISCORD_GUILD_ID` | `wrangler.jsonc` の `vars` | じょぎ Discord サーバーの ID。設定済み |
 | `ANNOUNCE_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 予約・鍵・開閉室の通知と施錠アナウンスを送るチャンネル。設定済み |
-| `ENTRY_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 入退室の通知を送るチャンネル。設定済み |
+| `ENTRY_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 入退室とゲーム状況の通知を送るチャンネル。設定済み |
 | `DISCORD_CLIENT_SECRET` | Worker のシークレット | OAuth2 のクライアントシークレット。設定済み |
 | `DISCORD_BOT_TOKEN` | Worker のシークレット | Bot トークン（通知の送信・サーバー所属の確認）。設定済み |
 | `DISCORD_PUBLIC_KEY` | Worker のシークレット | Interactions の署名検証用の公開鍵。設定済み |
@@ -465,7 +465,7 @@ API_KEY=<READER_API_KEY と同じ値>
 Neon の Free プランは月 100 CU-hours で、5分間クエリがないと自動停止します。常に DB が稼働し続けないよう、次のようにしています。
 
 - 施錠アナウンスの Cron（毎分）は KV にキャッシュした設定を参照し、DB には問い合わせない
-- Web の部室状況の自動更新は、画面を操作している間だけ行う（5分間操作がないと止まる）
+- Web の部室状況・ゲーム状況の自動更新は、画面を操作している間だけ行う（5分間操作がないと止まる）
 - Hyperdrive のクエリキャッシュは無効だが、接続を保持しているだけでは Neon の自動停止は妨げられない（Neon はクエリの有無で判定する）
 
 定期的に DB へ問い合わせる処理（ポーリングや Cron）を追加する場合は、この点に注意してください。

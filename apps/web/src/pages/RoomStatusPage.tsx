@@ -54,7 +54,8 @@ export function RoomStatusPage() {
 function RoomCard({ room }: { room: OkRoom }) {
   const me = useMe();
   const roomId = String(room.room.id);
-  const invalidate = [queryKeys.rooms, queryKeys.me];
+  // 退室・閉室するとゲームからも抜けるため、ゲーム状況も更新する
+  const invalidate = [queryKeys.rooms, queryKeys.me, queryKeys.games];
   const isInside = room.occupants.some((o) => o.user.id === me.user.id);
 
   const exit = useApiMutation({

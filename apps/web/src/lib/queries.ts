@@ -1,5 +1,6 @@
 // 複数の画面で使うデータ取得（React Query）
 // queryKey は更新後の再取得（useApiMutation の invalidate）にも使う
+import type { QueryKey } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useIsUserActive } from "./activity.ts";
@@ -13,28 +14,46 @@ export const queryKeys = {
   reservations: ["reservations"],
   card: ["card"],
   me: ["me"],
+  games: ["games"],
+  gameStatus: ["games", "status"],
+  gameTitles: ["games", "titles"],
+  gameHistory: ["games", "history"],
 } as const;
 
 /**
- * 全部室の状況。画面を開いている間は定期的に更新する。
+ * 画面を開いている間は定期的に更新するデータ。
  * ただし、しばらく操作がない場合は更新を止める（再び操作すると再開し、すぐに最新の状態を取得する）
  */
-export function useRoomsQuery() {
+function useLiveQuery<T>(queryKey: QueryKey, queryFn: () => Promise<T>) {
   const active = useIsUserActive();
   const query = useQuery({
-    queryKey: queryKeys.rooms,
-    queryFn: () => call(api.api.rooms.$get()),
-    refetchInterval: active ? ROOMS_REFRESH_MS : false,
+    queryKey,
+    queryFn,
+    refetchInterval: active ? LIVE_REFRESH_MS : false,
   });
   // 操作が再開されたとき、表示が古ければすぐに取得し直す
   const { refetch, dataUpdatedAt } = query;
   useEffect(() => {
-    if (active && Date.now() - dataUpdatedAt > ROOMS_REFRESH_MS) void refetch();
+    if (active && Date.now() - dataUpdatedAt > LIVE_REFRESH_MS) void refetch();
   }, [active, dataUpdatedAt, refetch]);
   return query;
 }
 
-const ROOMS_REFRESH_MS = 30_000;
+const LIVE_REFRESH_MS = 30_000;
+
+/** 全部室の状況 */
+export const useRoomsQuery = () => useLiveQuery(queryKeys.rooms, fetchRooms);
+
+/** プレイ中のゲームと参加者 */
+export const useGameStatusQuery = () => useLiveQuery(queryKeys.gameStatus, fetchGameStatus);
+
+/** 選べるゲームの名前（よく遊ばれている順。管理者には候補から外したものも含む） */
+export function useGameTitlesQuery() {
+  return useQuery({
+    queryKey: queryKeys.gameTitles,
+    queryFn: () => call(api.api.games.titles.$get()),
+  });
+}
 
 export function useUpcomingReservationsQuery() {
   return useQuery({
@@ -58,5 +77,8 @@ export function useUsersQuery() {
 
 export type RoomsResponse = Awaited<ReturnType<typeof fetchRooms>>;
 const fetchRooms = () => call(api.api.rooms.$get());
+export type GameStatus = Awaited<ReturnType<typeof fetchGameStatus>>;
+const fetchGameStatus = () => call(api.api.games.status.$get());
+export type GameSession = GameStatus["sessions"][number];
 export type RoomResult = RoomsResponse["rooms"][number];
 export type OkRoom = Extract<RoomResult, { ok: true }>;
