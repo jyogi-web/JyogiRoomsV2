@@ -2,6 +2,7 @@
 //
 //   /api/rooms/:id/touch  学生証リーダー（API キー認証）
 //   /api/admin/*          管理機能（admin / manager）
+//   /api/games/*          ゲーム状況（ログインが必要）
 //   /api/*                Web アプリ向け API（ログインが必要）
 //   /auth/*               ログイン・ログアウト
 //   /interactions         Discord Bot
@@ -18,6 +19,7 @@ import { errorHandler, withDb } from "./middleware.ts";
 import { adminRoutes } from "./routes/admin.ts";
 import { apiRoutes } from "./routes/api.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { gameRoutes } from "./routes/games.ts";
 import { readerRoutes } from "./routes/reader.ts";
 
 const app = new Hono<AppEnv>();
@@ -37,6 +39,7 @@ app.use("/auth/*", withDb);
 const routes = app
   .route("/api", readerRoutes)
   .route("/api/admin", adminRoutes)
+  .route("/api/games", gameRoutes)
   .route("/api", apiRoutes)
   .route("/auth", authRoutes);
 

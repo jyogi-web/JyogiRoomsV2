@@ -85,6 +85,14 @@ GRANT SELECT, INSERT, UPDATE ON settings TO jyogi_rooms_app;
 GRANT SELECT, INSERT, UPDATE ON scheduled_announcements TO jyogi_rooms_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON app_updates TO jyogi_rooms_app;
 
+-- ゲーム状況: 記録の追加と、退出・終了の記録のみ。ゲーム名は登録と、候補から外す・戻す操作のみ
+GRANT SELECT, INSERT ON games TO jyogi_rooms_app;
+GRANT UPDATE (hidden_at, updated_at) ON games TO jyogi_rooms_app;
+GRANT SELECT, INSERT ON game_sessions TO jyogi_rooms_app;
+GRANT UPDATE (last_activity_at, ended_at, ended_by_id, updated_at) ON game_sessions TO jyogi_rooms_app;
+GRANT SELECT, INSERT ON game_participants TO jyogi_rooms_app;
+GRANT UPDATE (left_at, updated_at) ON game_participants TO jyogi_rooms_app;
+
 -- 行を追加するテーブルの ID の採番
 GRANT USAGE ON SEQUENCE
   users_id_seq,
@@ -98,7 +106,10 @@ GRANT USAGE ON SEQUENCE
   reservations_id_seq,
   settings_id_seq,
   scheduled_announcements_id_seq,
-  app_updates_id_seq
+  app_updates_id_seq,
+  games_id_seq,
+  game_sessions_id_seq,
+  game_participants_id_seq
 TO jyogi_rooms_app;
 
 COMMIT;

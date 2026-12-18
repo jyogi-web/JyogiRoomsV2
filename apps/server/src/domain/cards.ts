@@ -20,7 +20,7 @@ import {
   unprocessable,
 } from "../lib/errors.ts";
 import { DAY_MS, toJstIso } from "../lib/time.ts";
-import type { RoomEvent } from "./rooms.ts";
+import type { RoomOperationEvent } from "./rooms.ts";
 import { toggleByCard } from "./rooms.ts";
 import { displayNameOf, findUserById } from "./users.ts";
 
@@ -223,8 +223,8 @@ export type TouchResponse =
 
 /** タッチの処理結果。422 はリーダーにエラーメッセージを表示させる（旧システムと同じ形式） */
 export type TouchResult =
-  | { status: 200; response: TouchResponse; events: Array<RoomEvent> }
-  | { status: 422; response: { error: string }; events: Array<RoomEvent> };
+  | { status: 200; response: TouchResponse; events: Array<RoomOperationEvent> }
+  | { status: 422; response: { error: string }; events: Array<RoomOperationEvent> };
 
 /**
  * 学生証のタッチを処理する。

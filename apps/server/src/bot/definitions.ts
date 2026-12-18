@@ -25,7 +25,24 @@ const ROOM_CHOICES = [
   { name: "3", value: "3" },
 ];
 
-export const commandDefinitions = [
+interface OptionDefinition {
+  name: string;
+  description: string;
+  type: number;
+  required?: boolean;
+  autocomplete?: boolean;
+  choices?: Array<{ name: string; value: string | number }>;
+  /** サブコマンドのオプション */
+  options?: Array<OptionDefinition>;
+}
+
+interface CommandDefinition {
+  name: string;
+  description: string;
+  options?: Array<OptionDefinition>;
+}
+
+export const commandDefinitions: Array<CommandDefinition> = [
   {
     name: "list",
     description: "今後の予約一覧を表示します",
@@ -181,6 +198,42 @@ export const commandDefinitions = [
   {
     name: "exit",
     description: "入室中の部室から退室します（学生証のタッチし忘れに）",
+  },
+  {
+    name: "game",
+    description: "第２部室のゲーム状況を確認・操作します",
+    options: [
+      {
+        name: "now",
+        description: "プレイ中のゲームと参加者を表示します（参加もできます）",
+        type: OptionType.SUB_COMMAND,
+        options: [PUBLIC_OPTION],
+      },
+      {
+        name: "start",
+        description: "ゲームを始めます（第２部室に入室中の人のみ）",
+        type: OptionType.SUB_COMMAND,
+        options: [
+          {
+            name: "game",
+            description: "遊ぶゲーム（候補から選択。ない場合はWebアプリで追加）",
+            type: OptionType.INTEGER,
+            required: true,
+            autocomplete: true,
+          },
+        ],
+      },
+      {
+        name: "leave",
+        description: "参加中のゲームから抜けます",
+        type: OptionType.SUB_COMMAND,
+      },
+      {
+        name: "end",
+        description: "参加中のゲームを終了します",
+        type: OptionType.SUB_COMMAND,
+      },
+    ],
   },
   {
     name: "rank",

@@ -22,6 +22,7 @@ import {
   keyComponents,
   statusCommand,
 } from "./commands/rooms.ts";
+import { gameCommand, gameComponents } from "./commands/games.ts";
 import { meCommand, rankCommand } from "./commands/stats.ts";
 import { helpCommand } from "./commands/help.ts";
 import { getBoolean } from "./options.ts";
@@ -48,6 +49,7 @@ export const commands: Array<Command> = [
   helpCommand,
   statusCommand,
   exitCommand,
+  gameCommand,
   rankCommand,
   meCommand,
 ];
@@ -55,6 +57,7 @@ export const commands: Array<Command> = [
 export const componentHandlers: Array<ComponentHandler> = [
   ...reservationComponents,
   ...keyComponents,
+  ...gameComponents,
 ];
 
 /** Discord は3秒以内の応答を求めるため、それまでに終わらなければ「考え中」を返して後から編集する */
@@ -76,7 +79,11 @@ function ephemeralMessage(content: string) {
 /** `public` の指定がなければ、コマンドごとの既定（多くは全員に表示）に従う */
 function isEphemeral(interaction: Interaction, command: Command) {
   const isPublic = getBoolean(interaction, "public");
-  return isPublic === null ? command.privateByDefault === true : !isPublic;
+  if (isPublic !== null) {
+    return !isPublic;
+  }
+  const { privateByDefault = false } = command;
+  return typeof privateByDefault === "function" ? privateByDefault(interaction) : privateByDefault;
 }
 
 /** コマンド・ボタンの処理に渡す情報。DB 接続は必要になったときに開き、close() で閉じる */
@@ -207,6 +214,16 @@ export async function handleInteraction(
       `ボタン ${prefix}`,
       close,
     ).then(({ flags: _flags, ...message }) => message);
+    if (handler.replyPrivately) {
+      return respond(
+        execution.then((message) => ({ ...message, flags: EPHEMERAL })),
+        ResponseType.CHANNEL_MESSAGE,
+        { type: ResponseType.DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } },
+        interaction,
+        env,
+        ctx,
+      );
+    }
     return respond(
       execution,
       ResponseType.UPDATE_MESSAGE,

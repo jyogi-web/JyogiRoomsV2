@@ -22,7 +22,7 @@ export const ResponseType = {
   AUTOCOMPLETE_RESULT: 8,
 } as const;
 /** USER の値は選ばれたユーザーの Discord ID（文字列） */
-export const OptionType = { STRING: 3, INTEGER: 4, BOOLEAN: 5, USER: 6 } as const;
+export const OptionType = { SUB_COMMAND: 1, STRING: 3, INTEGER: 4, BOOLEAN: 5, USER: 6 } as const;
 export const ComponentType = { ACTION_ROW: 1, BUTTON: 2 } as const;
 export const ButtonStyle = { PRIMARY: 1, SECONDARY: 2, SUCCESS: 3, DANGER: 4 } as const;
 /** 実行した本人にだけ表示する */
@@ -32,6 +32,8 @@ export interface InteractionOption {
   name: string;
   type: number;
   value?: string | number | boolean;
+  /** サブコマンドの場合、そのオプション */
+  options?: Array<InteractionOption>;
   /** オートコンプリートで入力中のオプション */
   focused?: boolean;
 }
@@ -100,7 +102,7 @@ export interface CommandContext {
 export interface Command {
   name: string;
   /** `public` の指定がないときに本人にのみ表示する */
-  privateByDefault?: boolean;
+  privateByDefault?: boolean | ((interaction: Interaction) => boolean);
   execute(ctx: CommandContext): Promise<MessageData>;
   /** 入力中のオプションの候補（最大25件）。3秒以内に返せなければ Discord 側で候補なしになる */
   autocomplete?(ctx: CommandContext): Promise<Array<Choice>>;
@@ -108,10 +110,11 @@ export interface Command {
 
 /**
  * ボタンが押されたときの処理。custom_id が「prefix:引数」のものを受け持ち、
- * 返した内容でボタンのあるメッセージを書き換える。
+ * 返した内容でボタンのあるメッセージを書き換える（replyPrivately なら書き換えず、押した人にだけ返す）。
  * ボタンを押せるのは表示された人に限らない前提で、権限はここか domain で確認する。
  */
 export interface ComponentHandler {
   prefix: string;
+  replyPrivately?: boolean;
   execute(ctx: CommandContext, arg: string): Promise<MessageData>;
 }

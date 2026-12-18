@@ -3,6 +3,7 @@
 // 例: pnpm bot status
 //     pnpm bot status room=1 public=false
 //     pnpm bot reserve date=tomorrow start=13 end=15 purpose=勉強会
+//     pnpm bot game now                              （サブコマンド）
 //     pnpm bot me --user 900000000000000001
 //     pnpm bot cancel --autocomplete reservation      （入力中の候補を表示する）
 //     pnpm bot cancel reservation=12                  （確認のボタンの custom_id も表示される）
@@ -23,7 +24,7 @@ const { values, positionals } = parseArgs({
     component: { type: "string" },
   },
 });
-const [name, ...rawOptions] = positionals;
+const [name, ...args] = positionals;
 const definition = commandDefinitions.find((c) => c.name === name);
 if (!definition && !values.component) {
   console.info("使い方: pnpm bot <コマンド名> [オプション名=値 ...] [--user DiscordユーザーID]");
@@ -36,7 +37,17 @@ if (!definition && !values.component) {
   process.exit(1);
 }
 
-const definitionOptions = definition?.options ?? [];
+// /game now のようなサブコマンドがある場合は、2つ目の引数がサブコマンド名になる
+const subcommands = (definition?.options ?? []).filter((o) => o.type === 1);
+const subcommand = subcommands.find((o) => o.name === args[0]);
+if (subcommands.length > 0 && !subcommand) {
+  console.error(
+    `/${name} のサブコマンドを指定してください（${subcommands.map((o) => o.name).join(", ")}）`,
+  );
+  process.exit(1);
+}
+const rawOptions = subcommand ? args.slice(1) : args;
+const definitionOptions = (subcommand ?? definition)?.options ?? [];
 const options: Array<{ name: string; type: number; value: unknown; focused?: boolean }> =
   rawOptions.map((raw) => {
     const [key, ...rest] = raw.split("=");
@@ -77,7 +88,9 @@ const body = JSON.stringify({
   type: values.component ? 3 : values.autocomplete ? 4 : 2,
   token: "local-token",
   application_id: "local-app",
-  data: values.component ? { custom_id: values.component, component_type: 2 } : { name, options },
+  data: values.component
+    ? { custom_id: values.component, component_type: 2 }
+    : { name, options: subcommand ? [{ name: subcommand.name, type: 1, options }] : options },
   guild_id: guildId,
   member: { user: { id: values.user } },
 });

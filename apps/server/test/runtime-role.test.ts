@@ -15,6 +15,7 @@ import { createPool } from "../src/db/client.ts";
 import type { Db } from "../src/db/client.ts";
 import * as admin from "../src/domain/admin.ts";
 import * as cards from "../src/domain/cards.ts";
+import * as games from "../src/domain/games.ts";
 import * as keys from "../src/domain/keys.ts";
 import * as reservations from "../src/domain/reservations.ts";
 import * as rooms from "../src/domain/rooms.ts";
@@ -206,6 +207,40 @@ describe("実行用ロールでアプリの処理を実行できる", () => {
     await reservations.deleteReservation(app.db, { id: created.reservation.id, actor: user });
   });
 
+  test("ゲーム状況（退室・閉室との連動を含む）", async () => {
+    const [a, b] = [await createUser(db), await createUser(db)];
+    const adminUser = await createUser(db, { role: "admin" });
+    for (const user of [a, b]) {
+      await rooms.enterRoom(app.db, { roomId: 2, userId: user.id, source: "web", now });
+    }
+    const game = await games.createGame(app.db, { name: "ゲーム1", actor: a, now });
+    const other = await games.createGame(app.db, { name: "ゲーム2", actor: a, now });
+    await expect(games.createGame(app.db, { name: "ゲーム1", actor: a, now })).rejects.toThrow(
+      "既に登録",
+    );
+    await games.setGameHidden(app.db, { gameId: game.id, hidden: true, actor: adminUser, now });
+    await games.setGameHidden(app.db, { gameId: game.id, hidden: false, actor: adminUser, now });
+    await games.listGames(app.db, { now });
+
+    const { sessionId } = await games.startGame(app.db, { gameId: game.id, actor: a, now });
+    await games.joinGame(app.db, { sessionId, actor: b, now });
+    await games.confirmPlaying(app.db, { sessionId, actor: a, now });
+    await games.leaveGame(app.db, { actor: b, now });
+    const changed = await games.changeGame(app.db, {
+      sessionId,
+      gameId: other.id,
+      actor: a,
+      now,
+    });
+    await games.getGameStatus(app.db, now);
+    await games.endGame(app.db, { sessionId: changed.sessionId, actor: a, now });
+    await games.startGame(app.db, { gameId: game.id, actor: a, now });
+    await rooms.exitRoom(app.db, { roomId: 2, userId: a.id, actor: a, now });
+    await games.startGame(app.db, { gameId: game.id, actor: b, now });
+    await rooms.closeRoom(app.db, { roomId: 2, actor: adminUser, now });
+    expect(await games.listGameHistory(app.db, { limit: 10 })).toHaveLength(4);
+  });
+
   test("統計・管理機能", async () => {
     const adminUser = await createUser(db, { role: "admin" });
     const target = await createUser(db);
@@ -261,6 +296,12 @@ describe("実行用ロールではアプリが行わない操作は拒否され�
     "UPDATE users SET jyogi_user_id = jyogi_user_id",
     "DELETE FROM users",
     "DELETE FROM key_transfer_logs",
+    "DELETE FROM games",
+    "UPDATE games SET name = name",
+    "DELETE FROM game_sessions",
+    "UPDATE game_sessions SET started_at = started_at",
+    "DELETE FROM game_participants",
+    "UPDATE game_participants SET user_id = user_id",
     "INSERT INTO keys (room_id, created_at, updated_at) VALUES (1, now(), now())",
     "DELETE FROM keys",
     "UPDATE rooms SET name = name",
