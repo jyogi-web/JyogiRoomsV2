@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useIsUserActive } from "./activity.ts";
 import { api, call } from "./api.ts";
+import { addDays } from "./format.ts";
 
 export const queryKeys = {
   rooms: ["rooms"],
@@ -15,6 +16,7 @@ export const queryKeys = {
   card: ["card"],
   me: ["me"],
   games: ["games"],
+  visitPlans: ["visit-plans"],
   gameStatus: ["games", "status"],
   gameTitles: ["games", "titles"],
   gameHistory: ["games", "history"],
@@ -62,6 +64,14 @@ export function useUpcomingReservationsQuery() {
   });
 }
 
+/** from（YYYY-MM-DD）から days 日分の来室予定 */
+export function useVisitPlansQuery(from: string, days: number) {
+  return useQuery({
+    queryKey: [...queryKeys.visitPlans, from, days],
+    queryFn: () => fetchVisitPlans(from, addDays(from, days)),
+  });
+}
+
 export function useKeysQuery() {
   return useQuery({ queryKey: queryKeys.keys, queryFn: () => call(api.api.keys.$get()) });
 }
@@ -80,5 +90,8 @@ const fetchRooms = () => call(api.api.rooms.$get());
 export type GameStatus = Awaited<ReturnType<typeof fetchGameStatus>>;
 const fetchGameStatus = () => call(api.api.games.status.$get());
 export type GameSession = GameStatus["sessions"][number];
+const fetchVisitPlans = (from: string, to: string) =>
+  call(api.api["visit-plans"].$get({ query: { from, to } }));
+export type VisitPlan = Awaited<ReturnType<typeof fetchVisitPlans>>["plans"][number];
 export type RoomResult = RoomsResponse["rooms"][number];
 export type OkRoom = Extract<RoomResult, { ok: true }>;

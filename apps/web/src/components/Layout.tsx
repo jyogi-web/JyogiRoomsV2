@@ -13,6 +13,8 @@ interface NavItem {
   label: string;
   /** 前方一致で選択中にする（例: /admin 配下） */
   matchPrefix?: boolean;
+  /** スマートフォンの下部ナビには出さない（幅が足りないため。ホームから開ける） */
+  desktopOnly?: boolean;
 }
 
 function useNavItems(): NavItem[] {
@@ -21,6 +23,7 @@ function useNavItems(): NavItem[] {
     { to: "/", icon: "home", label: "ホーム" },
     { to: "/rooms", icon: "door", label: "部室状況" },
     { to: "/games", icon: "game", label: "ゲーム", matchPrefix: true },
+    { to: "/plans", icon: "clock", label: "来室予定", desktopOnly: true },
     { to: "/reservations", icon: "calendar", label: "部室予約", matchPrefix: true },
   ];
   // 鍵の所持者と管理者のみ鍵管理を表示する
@@ -194,21 +197,23 @@ export function Layout() {
 
       {/* スマートフォン: 下部ナビゲーション */}
       <nav className="safe-area-bottom fixed bottom-0 left-0 z-50 flex h-20 w-full items-start justify-around border-t border-gray-200 bg-white px-2 pt-1 pb-6 md:hidden">
-        {navItems.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={!item.matchPrefix}
-            className={({ isActive }) =>
-              `group flex h-full w-full flex-col items-center justify-center transition-all duration-150 active:scale-90 ${
-                isActive ? "text-primary" : "text-gray-400 hover:text-primary"
-              }`
-            }
-          >
-            <Icon name={item.icon} className="h-6 w-6" />
-            <span className="mt-1 text-[10px] font-medium">{item.label}</span>
-          </NavLink>
-        ))}
+        {navItems
+          .filter((item) => !item.desktopOnly)
+          .map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={!item.matchPrefix}
+              className={({ isActive }) =>
+                `group flex h-full w-full flex-col items-center justify-center transition-all duration-150 active:scale-90 ${
+                  isActive ? "text-primary" : "text-gray-400 hover:text-primary"
+                }`
+              }
+            >
+              <Icon name={item.icon} className="h-6 w-6" />
+              <span className="mt-1 text-[10px] font-medium">{item.label}</span>
+            </NavLink>
+          ))}
       </nav>
     </>
   );

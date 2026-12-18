@@ -93,6 +93,10 @@ GRANT UPDATE (last_activity_at, ended_at, ended_by_id, updated_at) ON game_sessi
 GRANT SELECT, INSERT ON game_participants TO jyogi_rooms_app;
 GRANT UPDATE (left_at, updated_at) ON game_participants TO jyogi_rooms_app;
 
+-- 来室予定: 登録・削除と、時間帯の変更のみ
+GRANT SELECT, INSERT, DELETE ON visit_plans TO jyogi_rooms_app;
+GRANT UPDATE (slots, open_ended, updated_at) ON visit_plans TO jyogi_rooms_app;
+
 -- 行を追加するテーブルの ID の採番
 GRANT USAGE ON SEQUENCE
   users_id_seq,
@@ -109,7 +113,8 @@ GRANT USAGE ON SEQUENCE
   app_updates_id_seq,
   games_id_seq,
   game_sessions_id_seq,
-  game_participants_id_seq
+  game_participants_id_seq,
+  visit_plans_id_seq
 TO jyogi_rooms_app;
 
 COMMIT;

@@ -7,7 +7,14 @@ import { ReservationRow } from "../components/ReservationItem.tsx";
 import { OpenBadge, UnknownBadge } from "../components/RoomBadge.tsx";
 import { UserAvatar } from "../components/UserAvatar.tsx";
 import { useMe } from "../lib/auth.tsx";
-import { useGameStatusQuery, useRoomsQuery, useUpcomingReservationsQuery } from "../lib/queries.ts";
+import { jstDateString } from "../lib/format.ts";
+import { formatSlots } from "./plans/slots.ts";
+import {
+  useGameStatusQuery,
+  useRoomsQuery,
+  useUpcomingReservationsQuery,
+  useVisitPlansQuery,
+} from "../lib/queries.ts";
 
 const MAX_AVATARS = 5;
 
@@ -15,6 +22,7 @@ export function DashboardPage() {
   const me = useMe();
   const rooms = useRoomsQuery();
   const games = useGameStatusQuery();
+  const plans = useVisitPlansQuery(jstDateString(), 1);
   const reservations = useUpcomingReservationsQuery();
 
   return (
@@ -95,6 +103,37 @@ export function DashboardPage() {
               <Link to="/games" className="btn btn-primary">
                 ゲームを始める・参加する
               </Link>
+            )}
+          </div>
+        )}
+      </QueryState>
+
+      <div className="my-6 h-px bg-gray-200" />
+
+      <div className="flex max-w-lg items-center justify-between">
+        <h2 className="text-xl font-bold text-gray-800">🙋 今日の来室予定</h2>
+        <Link to="/plans" className="btn btn-secondary text-sm">
+          予定を見る・登録
+        </Link>
+      </div>
+      <QueryState query={plans}>
+        {(data) => (
+          <div className="grid max-w-lg gap-2">
+            {data.plans.length > 0 ? (
+              data.plans.map((p) => (
+                <div key={p.id} className="card flex items-center gap-3 py-3">
+                  <UserAvatar user={p.user} size="small" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-gray-800">
+                      {p.user.displayName}
+                    </p>
+                    <p className="text-xs text-gray-500">{p.room.name}</p>
+                  </div>
+                  <span className="shrink-0 text-sm text-gray-600">{formatSlots(p)}</span>
+                </div>
+              ))
+            ) : (
+              <div className="card py-8 text-center text-gray-500">今日の来室予定はありません</div>
             )}
           </div>
         )}

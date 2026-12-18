@@ -233,6 +233,36 @@ describe("ゲーム状況 API", () => {
   });
 });
 
+describe("来室予定 API", () => {
+  test("ログインした部員が登録・閲覧でき、本人以外は変更・削除できない", async () => {
+    const [user, other] = [await createUser(db), await createUser(db)];
+    const date = jstDateString(new Date());
+    const query = `?from=${date}&to=${jstDateString(new Date(Date.now() + DAY_MS))}`;
+    expect((await request(`/api/visit-plans${query}`)).status).toBe(401);
+
+    const [mine, others] = [await login(user.id), await login(other.id)];
+    const send = (cookie: string, method: string, path: string, body?: object) =>
+      request(`/api/visit-plans${path}`, {
+        method,
+        headers: { Cookie: cookie },
+        body: body && JSON.stringify(body),
+      });
+    const time = { slots: [2, 4], openEnded: true };
+    expect((await send(mine, "POST", "", { date, roomId: 2, ...time })).status).toBe(201);
+
+    const response = await send(others, "GET", query);
+    const text = await response.text();
+    expect(text).not.toContain("discordId");
+    const { plans } = JSON.parse(text) as { plans: Array<{ id: number }> };
+    expect(plans).toMatchObject([{ ...time, date, canEdit: false, user: { id: user.id } }]);
+    const path = `/${plans[0]!.id}`;
+    expect((await send(others, "PATCH", path, time)).status).toBe(403);
+    expect((await send(others, "DELETE", path)).status).toBe(403);
+    expect((await send(mine, "PATCH", path, { slots: [], openEnded: false })).status).toBe(400);
+    expect((await send(mine, "DELETE", path)).status).toBe(200);
+  });
+});
+
 describe("学生証リーダー API", () => {
   const touch = (headers: Record<string, string>, env = makeEnv()) =>
     request(

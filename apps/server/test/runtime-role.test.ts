@@ -19,6 +19,7 @@ import * as games from "../src/domain/games.ts";
 import * as keys from "../src/domain/keys.ts";
 import * as reservations from "../src/domain/reservations.ts";
 import * as rooms from "../src/domain/rooms.ts";
+import * as visitPlans from "../src/domain/visit-plans.ts";
 import * as stats from "../src/domain/stats.ts";
 import {
   findUserByDiscordId,
@@ -241,6 +242,21 @@ describe("実行用ロールでアプリの処理を実行できる", () => {
     expect(await games.listGameHistory(app.db, { limit: 10 })).toHaveLength(4);
   });
 
+  test("来室予定", async () => {
+    const user = await createUser(db);
+    const time = { slots: [2, 4], openEnded: true };
+    const id = await visitPlans.createVisitPlan(app.db, {
+      date: "2026-12-15",
+      roomId: 2,
+      time,
+      actor: user,
+      now,
+    });
+    await visitPlans.updateVisitPlan(app.db, { id, time, actor: user, now });
+    await visitPlans.listVisitPlans(app.db, { from: "2026-12-14", to: "2026-12-21" });
+    await visitPlans.deleteVisitPlan(app.db, { id, actor: user });
+  });
+
   test("統計・管理機能", async () => {
     const adminUser = await createUser(db, { role: "admin" });
     const target = await createUser(db);
@@ -296,6 +312,7 @@ describe("実行用ロールではアプリが行わない操作は拒否され�
     "UPDATE users SET jyogi_user_id = jyogi_user_id",
     "DELETE FROM users",
     "DELETE FROM key_transfer_logs",
+    "UPDATE visit_plans SET user_id = user_id",
     "DELETE FROM games",
     "UPDATE games SET name = name",
     "DELETE FROM game_sessions",

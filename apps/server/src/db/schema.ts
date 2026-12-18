@@ -13,6 +13,7 @@ import {
   bigint,
   bigserial,
   boolean,
+  check,
   date,
   foreignKey,
   index,
@@ -500,6 +501,44 @@ export const gameParticipants = pgTable(
       name: "game_participants_user_id_fk",
       columns: [t.userId],
       foreignColumns: [users.id],
+    }),
+  ],
+);
+
+/**
+ * 来室予定（いつ・どの部室に行くつもりかの共有）。予約や入退室の記録とは関係しない。
+ * 同じ人・日・部室の予定は1行にまとめ、離れた時間帯も slots に並べて表す。
+ */
+export const visitPlans = pgTable(
+  "visit_plans",
+  {
+    id: id(),
+    userId: ref("user_id").notNull(),
+    roomId: ref("room_id").notNull(),
+    /** 日本時間の日付 */
+    date: date("date", { mode: "string" }).notNull(),
+    /** 時間帯（1〜5 は 1〜5限、6 は放課後）。昇順 */
+    slots: integer("slots").array().notNull(),
+    /** 最後の時間帯から先の終了が未定 */
+    openEnded: boolean("open_ended").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("visit_plans_date_room_id_user_id_unique").on(t.date, t.roomId, t.userId),
+    index("visit_plans_user_id_idx").on(t.userId),
+    check(
+      "visit_plans_slots_valid",
+      sql`cardinality(slots) > 0 AND slots <@ ARRAY[1, 2, 3, 4, 5, 6]`,
+    ),
+    foreignKey({
+      name: "visit_plans_user_id_fk",
+      columns: [t.userId],
+      foreignColumns: [users.id],
+    }),
+    foreignKey({
+      name: "visit_plans_room_id_fk",
+      columns: [t.roomId],
+      foreignColumns: [rooms.id],
     }),
   ],
 );

@@ -3,6 +3,7 @@
 import { sql } from "drizzle-orm";
 import { createPool, schema } from "../src/db/client.ts";
 import { gameNameKey } from "../src/domain/games.ts";
+import { jstDateString } from "../src/lib/time.ts";
 import { assertLocalDatabase, databaseUrl } from "./_shared.ts";
 
 const url = databaseUrl();
@@ -251,6 +252,24 @@ try {
       leftAt: jstDaysAgo(1, 17, 30),
     })),
   );
+
+  // 来室予定（今日と明日）
+  await db.insert(schema.visitPlans).values([
+    {
+      userId: user("member_ichiro").id,
+      roomId: room2.id,
+      date: jstDateString(jstDaysAgo(0, 0)),
+      slots: [2, 4],
+      openEnded: true,
+    },
+    {
+      userId: user("member_jiro").id,
+      roomId: room2.id,
+      date: jstDateString(jstDaysAgo(-1, 0)),
+      slots: [5, 6],
+      openEnded: false,
+    },
+  ]);
 
   await db.insert(schema.appUpdates).values([
     {
