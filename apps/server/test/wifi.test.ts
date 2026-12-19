@@ -90,6 +90,7 @@ async function member() {
     roomIds: async (ip: string) => (await request("GET", "/wifi", headers(ip))).json(),
     enter: (roomId: number, ip?: string, requestEnv?: Env) =>
       request("POST", `/rooms/${roomId}/enter`, headers(ip), requestEnv),
+    exit: (roomId: number, ip: string) => request("POST", `/rooms/${roomId}/exit`, headers(ip)),
   };
 }
 
@@ -137,6 +138,26 @@ test("最後の報告から5分を過ぎると入室できず、古い記録は�
   ]);
   seenAt(4);
   expect((await user.enter(1, OTHER_IP)).status).toBe(200);
+});
+
+test("入室後に Wi-Fi が切れても退室にならず、Wi-Fi の外からでも本人が退室できる", async () => {
+  const user = await member();
+  await report(1, ROOM_IP);
+  expect((await user.enter(1, ROOM_IP)).status).toBe(200);
+  const inside = [{ roomId: 1, userId: user.id }];
+
+  // 部員がモバイル通信に切り替わる
+  expect(await user.roomIds(OTHER_IP)).toEqual({ roomIds: [] });
+  expect(await activeVisits(db)).toEqual(inside);
+
+  // ルーターや Raspberry Pi が止まって報告が途絶え、別の IP アドレスで復帰する
+  sqlite.prepare("UPDATE room_networks SET seen_at = ?").run("2020-01-01T00:00:00.000Z");
+  await report(1, "203.0.113.30");
+  expect(await user.roomIds(ROOM_IP)).toEqual({ roomIds: [] });
+  expect(await activeVisits(db)).toEqual(inside);
+
+  expect((await user.exit(1, OTHER_IP)).status).toBe(200);
+  expect(await activeVisits(db)).toEqual([]);
 });
 
 test("ログインしていなければ入室できず、API キーが正しくなければ報告できない", async () => {
