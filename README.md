@@ -234,10 +234,10 @@ Content-Type: application/json
 
 ### Wi-Fi による入室の動作確認
 
-次のコマンドを実行すると、5分間、「部室状況」に「入室する」ボタンが表示されます（`pnpm dev` を起動した状態で実行）。
+次のコマンドを実行すると、5分間、どの部室にも入室していない部員の「部室状況」に、入室する部室の選択肢が表示されます（`pnpm dev` を起動した状態で実行）。
 
 ```bash
-pnpm wifi 1      # この PC を第１部室の Wi-Fi に接続していることにする
+pnpm wifi 1      # この PC を第１部室の Wi-Fi に接続していることにする（2・3 も実行すると選択肢が増える）
 ```
 
 以前に作った環境では、先に `pnpm -C apps/server d1:migrate` を実行し、`apps/server/.dev.vars` に `WIFI_ENTRY_ENABLED=true` を追加してください。

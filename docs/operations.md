@@ -455,10 +455,11 @@ API_KEY=<READER_API_KEY と同じ値>
 
 **有効にする前に確認すること**
 
-- Raspberry Pi が、部員の使う Wi-Fi と同じルーターに接続していること
+- 部員が使う部室の Wi-Fi ごとに、そこに接続した Raspberry Pi が1台あること。
+  Wi-Fi が複数あっても、次の `ip=` の値が同じなら1台でよい
 - 部室の外と、グローバル IP アドレスが違うこと。ルーターを学内ネットワークにつなぐ場合、大学全体が同じアドレスになり、部室の外からも入室できてしまうことがある。
   部室の Wi-Fi と、学内の別の Wi-Fi で `https://rooms.jyogi.net/cdn-cgi/trace` を開き、`ip=` の値が違うことを確認する
-- 複数の部室が同じルーターを使う場合、どの部室にいるかは区別できない。その場合は1部室だけに設置する
+- Wi-Fi は全部室で共通のため、どの部室にいるかは区別できない。入室する部室は本人が選ぶ（別の部室も選べてしまう）
 - スマートフォンがモバイル通信・VPN・iCloud プライベートリレーを使っていると、部室にいても入室できないことがある
 
 **手順**
@@ -470,11 +471,11 @@ API_KEY=<READER_API_KEY と同じ値>
    ```
 
 2. `wrangler.jsonc` の `WIFI_ENTRY_ENABLED` を `"true"` にしてデプロイする
-3. Raspberry Pi の `crontab -e` に次の2行を追加する（IPv4 と IPv6 の両方を報告する。API キーは学生証リーダーの `.env` を使う）
+3. Raspberry Pi の `crontab -e` に次の2行を追加する（第１〜第３部室の分をまとめて、IPv4 と IPv6 の両方で報告する。API キーは学生証リーダーの `.env` を使う）
 
    ```
-   * * * * * . ~/JyogiRooms_raspi/.env; curl -4 -sf -m 20 -o /dev/null -X POST -H "X-Api-Key: $API_KEY" "${API_URL\%/touch}/network"
-   * * * * * . ~/JyogiRooms_raspi/.env; curl -6 -sf -m 20 -o /dev/null -X POST -H "X-Api-Key: $API_KEY" "${API_URL\%/touch}/network"
+   * * * * * . ~/JyogiRooms_raspi/.env; curl -4 -sf -m 20 -o /dev/null -X POST -H "X-Api-Key: $API_KEY" "${API_URL\%/rooms/*}/rooms/[1-3]/network"
+   * * * * * . ~/JyogiRooms_raspi/.env; curl -6 -sf -m 20 -o /dev/null -X POST -H "X-Api-Key: $API_KEY" "${API_URL\%/rooms/*}/rooms/[1-3]/network"
    ```
 
 止めるときは `WIFI_ENTRY_ENABLED` を `"false"` に戻してデプロイし、crontab の行を削除します。学生証による入退室には影響しません。
