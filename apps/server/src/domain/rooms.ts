@@ -31,7 +31,7 @@ export interface RoomRef {
 
 /** 通知などに使う、操作の結果として起きた出来事 */
 export type RoomEvent =
-  | { type: "room_entered"; room: RoomRef; user: UserSummary }
+  | { type: "room_entered"; room: RoomRef; user: UserSummary; source: EnterSource }
   | {
       type: "room_exited";
       room: RoomRef;
@@ -331,7 +331,7 @@ async function enterLocked(
     createdAt: now,
     updatedAt: now,
   });
-  events.push({ type: "room_entered", room, user: locked.user });
+  events.push({ type: "room_entered", room, user: locked.user, source });
   return events;
 }
 
