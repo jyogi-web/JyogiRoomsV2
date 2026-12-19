@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
+import { buildMessages } from "../src/discord/notifier.ts";
 import { handleTouch } from "../src/domain/cards.ts";
 import {
   closeRoom,
@@ -231,4 +232,20 @@ describe("部室状況と履歴", () => {
     });
     expect(prevDay.map((l) => l.type)).toEqual(["enter"]);
   });
+});
+
+test("入室通知には、Web から入室した場合だけ入室方法を表示する", async () => {
+  const user = await createUser(db, { cardUid: "CARD1" });
+  const enteredText = (events: Awaited<ReturnType<typeof enterRoom>>) =>
+    events
+      .filter((e) => e.type === "room_entered")
+      .flatMap((e) => buildMessages(e, { now }))
+      .map((m) => JSON.stringify(m.body))
+      .join();
+
+  const byWeb = await enterRoom(db, { roomId: 1, userId: user.id, source: "web", now });
+  expect(enteredText(byWeb)).toContain("⏏️ Webアプリ");
+  const byCard = await handleTouch(db, { roomId: 2, cardUid: "CARD1", now: later(1) });
+  expect(enteredText(byCard.events)).toContain("入室しました");
+  expect(enteredText(byCard.events)).not.toContain("⏏️");
 });

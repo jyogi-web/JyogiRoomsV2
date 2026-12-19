@@ -12,6 +12,8 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { keys, rooms, roomSessions, roomVisits, users } from "../db/schema.ts";
 import { forbidden, notFound, unprocessable } from "../lib/errors.ts";
+import type { GameEvent } from "./game-sessions.ts";
+import { endGamesInRoomLocked, leaveGameOnExitLocked } from "./game-sessions.ts";
 import type { Actor, UserSummary } from "./users.ts";
 import { displayNameOf, getUserSummariesByIds, isAdminOrManager } from "./users.ts";
 import { logError } from "../lib/log.ts";
@@ -29,7 +31,7 @@ export interface RoomRef {
 
 /** 通知などに使う、操作の結果として起きた出来事 */
 export type RoomEvent =
-  | { type: "room_entered"; room: RoomRef; user: UserSummary }
+  | { type: "room_entered"; room: RoomRef; user: UserSummary; source: EnterSource }
   | {
       type: "room_exited";
       room: RoomRef;
@@ -39,6 +41,9 @@ export type RoomEvent =
     }
   | { type: "room_opened"; room: RoomRef; user: UserSummary }
   | { type: "room_closed"; room: RoomRef; user: UserSummary };
+
+/** 入退室・開閉室の結果。退室・閉室に連動して終了したゲームも含む */
+export type RoomOperationEvent = RoomEvent | GameEvent;
 
 // ---------------------------------------------------------------------------
 // 参照
@@ -177,7 +182,11 @@ interface Locked {
  * ユーザー行と関係する部室行をロックする。
  * デッドロックを避けるため、常にユーザー → 部室（ID昇順）の順でロックする。
  */
-async function lockUserAndRooms(tx: Db, userId: number, roomIds: Array<number>): Promise<Locked> {
+export async function lockUserAndRooms(
+  tx: Db,
+  userId: number,
+  roomIds: Array<number>,
+): Promise<Locked> {
   const [userRow] = await tx
     .select({
       id: users.id,
@@ -237,7 +246,7 @@ async function activeSessionOf(tx: Db, roomId: number) {
 }
 
 /**
- * 在室記録を退室にし、部室が空になったら閉室する（ロック取得済みの前提）
+ * 在室記録を退室にし、参加中のゲームから抜け、部室が空になったら閉室する（ロック取得済みの前提）
  * 閉室者は旧システムと同じく、最後に退室したユーザー
  */
 async function exitLocked(
@@ -250,15 +259,16 @@ async function exitLocked(
     source: ExitSource;
     now: Date;
   },
-): Promise<Array<RoomEvent>> {
+): Promise<Array<RoomOperationEvent>> {
   const { room, user, now } = args;
   await tx
     .update(roomVisits)
     .set({ exitedAt: now, source: args.source, updatedAt: now })
     .where(eq(roomVisits.id, args.visitId));
 
-  const events: Array<RoomEvent> = [
+  const events: Array<RoomOperationEvent> = [
     { type: "room_exited", room, user, exitedBy: args.exitedBy, source: args.source },
+    ...(await leaveGameOnExitLocked(tx, { room, user, now })),
   ];
 
   const [remaining] = await tx
@@ -282,9 +292,9 @@ async function exitLocked(
 async function enterLocked(
   tx: Db,
   args: { locked: Locked; room: RoomRef; source: EnterSource; now: Date },
-): Promise<Array<RoomEvent>> {
+): Promise<Array<RoomOperationEvent>> {
   const { locked, room, source, now } = args;
-  const events: Array<RoomEvent> = [];
+  const events: Array<RoomOperationEvent> = [];
 
   if (locked.currentVisit) {
     if (locked.currentVisit.roomId === room.id) {
@@ -321,7 +331,7 @@ async function enterLocked(
     createdAt: now,
     updatedAt: now,
   });
-  events.push({ type: "room_entered", room, user: locked.user });
+  events.push({ type: "room_entered", room, user: locked.user, source });
   return events;
 }
 
@@ -423,7 +433,7 @@ export async function openRoom(db: Db, args: { roomId: number; actor: Actor; now
   });
 }
 
-/** 閉室する。在室者は全員退室になる */
+/** 閉室する。在室者は全員退室になり、その部室のゲームもすべて終了する */
 export async function closeRoom(db: Db, args: { roomId: number; actor: Actor; now: Date }) {
   if (!(await canOperateRoom(db, args.actor, args.roomId))) {
     throw forbidden("この部室の鍵の所持者または管理者のみ閉室できます");
@@ -444,7 +454,11 @@ export async function closeRoom(db: Db, args: { roomId: number; actor: Actor; no
       .update(roomSessions)
       .set({ closedAt: args.now, closedById: args.actor.id, updatedAt: args.now })
       .where(eq(roomSessions.id, session.id));
-    return [{ type: "room_closed", room, user: locked.user }] satisfies Array<RoomEvent>;
+    const events: Array<RoomOperationEvent> = [
+      { type: "room_closed", room, user: locked.user },
+      ...(await endGamesInRoomLocked(tx, { room, endedById: args.actor.id, now: args.now })),
+    ];
+    return events;
   });
 }
 

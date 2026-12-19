@@ -2,6 +2,8 @@
 // 実在の部員情報は使わないこと。ローカルDB以外では実行できない。
 import { sql } from "drizzle-orm";
 import { createPool, schema } from "../src/db/client.ts";
+import { gameNameKey } from "../src/domain/games.ts";
+import { jstDateString } from "../src/lib/time.ts";
 import { assertLocalDatabase, databaseUrl } from "./_shared.ts";
 
 const url = databaseUrl();
@@ -216,6 +218,56 @@ try {
       startAt: jstDaysAgo(5, 13),
       endAt: jstDaysAgo(5, 14),
       purpose: "過去の予約",
+    },
+  ]);
+
+  // 第２部室のゲーム（プレイ中のゲームはない。`pnpm touch 2 DEV00000003` で入室すると始められる）
+  const gameRows = await db
+    .insert(schema.games)
+    .values(
+      ["スマブラSP", "マリオカート8", "桃太郎電鉄"].map((name) => ({
+        name,
+        nameKey: gameNameKey(name),
+        createdById: user("member_ichiro").id,
+      })),
+    )
+    .returning();
+  const [gameSession] = await db
+    .insert(schema.gameSessions)
+    .values({
+      roomId: room2.id,
+      gameId: gameRows[0].id,
+      startedById: user("member_ichiro").id,
+      startedAt: jstDaysAgo(1, 16),
+      lastActivityAt: jstDaysAgo(1, 16, 10),
+      endedAt: jstDaysAgo(1, 17, 30),
+      endedById: user("member_ichiro").id,
+    })
+    .returning();
+  await db.insert(schema.gameParticipants).values(
+    ["member_ichiro", "member_jiro"].map((username, i) => ({
+      sessionId: gameSession.id,
+      userId: user(username).id,
+      joinedAt: jstDaysAgo(1, 16, i * 10),
+      leftAt: jstDaysAgo(1, 17, 30),
+    })),
+  );
+
+  // 来室予定（今日と明日）
+  await db.insert(schema.visitPlans).values([
+    {
+      userId: user("member_ichiro").id,
+      roomId: room2.id,
+      date: jstDateString(jstDaysAgo(0, 0)),
+      slots: [2, 4],
+      openEnded: true,
+    },
+    {
+      userId: user("member_jiro").id,
+      roomId: room2.id,
+      date: jstDateString(jstDaysAgo(-1, 0)),
+      slots: [5, 6],
+      openEnded: false,
     },
   ]);
 

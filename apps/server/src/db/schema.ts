@@ -13,6 +13,7 @@ import {
   bigint,
   bigserial,
   boolean,
+  check,
   date,
   foreignKey,
   index,
@@ -403,5 +404,145 @@ export const readerRequests = pgTable(
       columns: [t.roomId],
       foreignColumns: [rooms.id],
     }).onDelete("cascade"),
+  ],
+);
+
+/** 第２部室で遊ぶゲームの名前。部員が登録する */
+export const games = pgTable(
+  "games",
+  {
+    id: id(),
+    name: varchar("name").notNull(),
+    /** 重複の判定に使う名前（全角・半角、大文字・小文字、空白の違いをなくしたもの） */
+    nameKey: varchar("name_key").notNull(),
+    createdById: ref("created_by_id").notNull(),
+    /** 候補から外した日時。過去の履歴が参照するため、行は削除しない */
+    hiddenAt: datetime("hidden_at"),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("games_name_key_unique").on(t.nameKey),
+    foreignKey({
+      name: "games_created_by_id_fk",
+      columns: [t.createdById],
+      foreignColumns: [users.id],
+    }),
+  ],
+);
+
+/** ゲームのプレイ記録。ended_at が NULL の行が「プレイ中」。同時に何件あってもよい */
+export const gameSessions = pgTable(
+  "game_sessions",
+  {
+    id: id(),
+    roomId: ref("room_id").notNull(),
+    gameId: ref("game_id").notNull(),
+    startedById: ref("started_by_id").notNull(),
+    startedAt: datetime("started_at").notNull(),
+    /** 開始・参加・退出・継続の確認があった最後の日時（終了し忘れの確認に使う） */
+    lastActivityAt: datetime("last_activity_at").notNull(),
+    /** ひとことメモ（進み具合や募集の条件など） */
+    note: varchar("note"),
+    /** あと何人募集しているか。募集していなければ NULL */
+    recruitCount: integer("recruit_count"),
+    endedAt: datetime("ended_at"),
+    /** 終了操作（閉室を含む）をした人。参加者がいなくなって自動で終了した場合は NULL */
+    endedById: ref("ended_by_id"),
+    ...timestamps,
+  },
+  (t) => [
+    index("game_sessions_room_id_active_idx")
+      .on(t.roomId)
+      .where(sql`(ended_at IS NULL)`),
+    index("game_sessions_game_id_idx").on(t.gameId),
+    foreignKey({
+      name: "game_sessions_room_id_fk",
+      columns: [t.roomId],
+      foreignColumns: [rooms.id],
+    }),
+    foreignKey({
+      name: "game_sessions_game_id_fk",
+      columns: [t.gameId],
+      foreignColumns: [games.id],
+    }),
+    foreignKey({
+      name: "game_sessions_started_by_id_fk",
+      columns: [t.startedById],
+      foreignColumns: [users.id],
+    }),
+    foreignKey({
+      name: "game_sessions_ended_by_id_fk",
+      columns: [t.endedById],
+      foreignColumns: [users.id],
+    }),
+  ],
+);
+
+/** ゲームの参加記録。left_at が NULL の行が「参加中」。抜けて入り直すと新しい行になる */
+export const gameParticipants = pgTable(
+  "game_participants",
+  {
+    id: id(),
+    sessionId: ref("session_id").notNull(),
+    userId: ref("user_id").notNull(),
+    joinedAt: datetime("joined_at").notNull(),
+    leftAt: datetime("left_at"),
+    ...timestamps,
+  },
+  (t) => [
+    index("game_participants_session_id_idx").on(t.sessionId),
+    index("game_participants_user_id_idx").on(t.userId),
+    // 同時に参加できるゲームは1人1つまで
+    uniqueIndex("game_participants_user_id_active_unique")
+      .on(t.userId)
+      .where(sql`(left_at IS NULL)`),
+    foreignKey({
+      name: "game_participants_session_id_fk",
+      columns: [t.sessionId],
+      foreignColumns: [gameSessions.id],
+    }),
+    foreignKey({
+      name: "game_participants_user_id_fk",
+      columns: [t.userId],
+      foreignColumns: [users.id],
+    }),
+  ],
+);
+
+/**
+ * 来室予定（いつ・どの部室に行くつもりかの共有）。予約や入退室の記録とは関係しない。
+ * 同じ人・日・部室の予定は1行にまとめ、離れた時間帯も slots に並べて表す。
+ */
+export const visitPlans = pgTable(
+  "visit_plans",
+  {
+    id: id(),
+    userId: ref("user_id").notNull(),
+    roomId: ref("room_id").notNull(),
+    /** 日本時間の日付 */
+    date: date("date", { mode: "string" }).notNull(),
+    /** 時間帯（1〜5 は 1〜5限、6 は放課後）。昇順 */
+    slots: integer("slots").array().notNull(),
+    /** 最後の時間帯から先の終了が未定 */
+    openEnded: boolean("open_ended").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("visit_plans_date_room_id_user_id_unique").on(t.date, t.roomId, t.userId),
+    index("visit_plans_user_id_idx").on(t.userId),
+    check(
+      "visit_plans_slots_valid",
+      sql`cardinality(slots) > 0 AND slots <@ ARRAY[1, 2, 3, 4, 5, 6]`,
+    ),
+    foreignKey({
+      name: "visit_plans_user_id_fk",
+      columns: [t.userId],
+      foreignColumns: [users.id],
+    }),
+    foreignKey({
+      name: "visit_plans_room_id_fk",
+      columns: [t.roomId],
+      foreignColumns: [rooms.id],
+    }),
   ],
 );

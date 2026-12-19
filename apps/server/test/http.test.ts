@@ -5,6 +5,7 @@ import type { Env } from "../src/env.ts";
 import { EPHEMERAL, InteractionType, OptionType, ResponseType } from "../src/bot/types.ts";
 import { eq } from "drizzle-orm";
 import { roomVisits } from "../src/db/schema.ts";
+import { createGame, getGameStatus } from "../src/domain/games.ts";
 import { keyHoldersOf } from "../src/domain/keys.ts";
 import { createReservation, listUpcomingReservations } from "../src/domain/reservations.ts";
 import { currentVisitOf, enterRoom } from "../src/domain/rooms.ts";
@@ -171,6 +172,94 @@ describe("権限", () => {
       await (await request("/api/users", { headers: { Cookie: cookie } })).json(),
     );
     expect(body).not.toContain("discordId");
+  });
+});
+
+describe("ゲーム状況 API", () => {
+  test("ログインしていなければ閲覧も操作もできない", async () => {
+    for (const [method, path] of [
+      ["GET", "/api/games/status"],
+      ["GET", "/api/games/history"],
+      ["POST", "/api/games/sessions"],
+      ["POST", "/api/games/sessions/1/join"],
+      ["POST", "/api/games/sessions/1/end"],
+    ]) {
+      const body = method === "POST" ? JSON.stringify({ gameId: 1 }) : undefined;
+      expect((await request(path!, { method, body })).status).toBe(401);
+    }
+  });
+
+  test("登録・開始・参加・終了ができ、履歴に残る。関係のない人は終了できない", async () => {
+    const [a, b, other] = [await createUser(db), await createUser(db), await createUser(db)];
+    const now = new Date();
+    for (const user of [a, b]) {
+      await enterRoom(db, { roomId: 2, userId: user.id, source: "web", now });
+    }
+    const cookies = new Map<number, string>();
+    for (const user of [a, b, other]) {
+      cookies.set(user.id, await login(user.id));
+    }
+    const send = async (userId: number, method: string, path: string, body?: object) => {
+      const response = await request(`/api/games${path}`, {
+        method,
+        headers: { Cookie: cookies.get(userId)! },
+        body: body && JSON.stringify(body),
+      });
+      return { status: response.status, body: (await response.json()) as any };
+    };
+
+    const created = await send(a.id, "POST", "/titles", { name: "スマブラSP" });
+    expect(created.status).toBe(201);
+    const duplicate = await send(b.id, "POST", "/titles", { name: "スマブラ sp" });
+    expect(duplicate).toMatchObject({
+      status: 409,
+      body: { error: expect.stringContaining("「スマブラSP」") },
+    });
+
+    const gameId = created.body.game.id;
+    expect((await send(other.id, "POST", "/sessions", { gameId })).status).toBe(422);
+    expect((await send(a.id, "POST", "/sessions", { gameId })).status).toBe(200);
+    const status = await send(b.id, "GET", "/status");
+    expect(JSON.stringify(status.body)).not.toContain("discordId");
+    const session = status.body.sessions[0];
+    expect(session).toMatchObject({ isJoined: false, canManage: false });
+    expect((await send(b.id, "POST", `/sessions/${session.id}/join`)).status).toBe(200);
+    expect((await send(other.id, "POST", `/sessions/${session.id}/end`)).status).toBe(403);
+    expect((await send(b.id, "POST", `/sessions/${session.id}/end`)).status).toBe(200);
+    const history = await send(other.id, "GET", "/history");
+    expect(history.body.sessions).toHaveLength(1);
+    expect(history.body.sessions[0].participants).toHaveLength(2);
+    expect((await send(a.id, "PATCH", `/titles/${gameId}`, { hidden: true })).status).toBe(403);
+  });
+});
+
+describe("来室予定 API", () => {
+  test("ログインした部員が登録・閲覧でき、本人以外は変更・削除できない", async () => {
+    const [user, other] = [await createUser(db), await createUser(db)];
+    const date = jstDateString(new Date());
+    const query = `?from=${date}&to=${jstDateString(new Date(Date.now() + DAY_MS))}`;
+    expect((await request(`/api/visit-plans${query}`)).status).toBe(401);
+
+    const [mine, others] = [await login(user.id), await login(other.id)];
+    const send = (cookie: string, method: string, path: string, body?: object) =>
+      request(`/api/visit-plans${path}`, {
+        method,
+        headers: { Cookie: cookie },
+        body: body && JSON.stringify(body),
+      });
+    const time = { slots: [2, 4], openEnded: true };
+    expect((await send(mine, "POST", "", { date, roomId: 2, ...time })).status).toBe(201);
+
+    const response = await send(others, "GET", query);
+    const text = await response.text();
+    expect(text).not.toContain("discordId");
+    const { plans } = JSON.parse(text) as { plans: Array<{ id: number }> };
+    expect(plans).toMatchObject([{ ...time, date, canEdit: false, user: { id: user.id } }]);
+    const path = `/${plans[0]!.id}`;
+    expect((await send(others, "PATCH", path, time)).status).toBe(403);
+    expect((await send(others, "DELETE", path)).status).toBe(403);
+    expect((await send(mine, "PATCH", path, { slots: [], openEnded: false })).status).toBe(400);
+    expect((await send(mine, "DELETE", path)).status).toBe(200);
   });
 });
 
@@ -521,6 +610,56 @@ describe("Discord Bot", () => {
         .from(roomVisits)
         .where(eq(roomVisits.userId, user.id));
       expect(visit!.source).toBe("discord");
+    });
+
+    test("/game で開始・確認・終了ができ、通知のボタンを押すと本人が参加する", async () => {
+      const send = await setup();
+      const [a, b] = [await createUser(db), await createUser(db)];
+      const [aId, bId] = [await discordIdOf(a.id), await discordIdOf(b.id)];
+      const now = new Date();
+      const game = await createGame(db, { name: "スマブラSP", actor: a, now });
+      await createGame(db, { name: "桃太郎電鉄", actor: a, now });
+      const command = (user: string, name: string, options: object[] = [], type = 2) =>
+        send(user, type, {
+          name: "game",
+          options: [{ name, type: OptionType.SUB_COMMAND, options }],
+        });
+      const gameOption = { name: "game", type: OptionType.INTEGER };
+
+      const candidates = await command(
+        aId,
+        "start",
+        [{ ...gameOption, value: "ｽﾏﾌﾞﾗ", focused: true }],
+        InteractionType.APPLICATION_COMMAND_AUTOCOMPLETE,
+      );
+      expect(candidates.data.choices).toEqual([{ name: "スマブラSP", value: game.id }]);
+
+      const start = () => command(aId, "start", [{ ...gameOption, value: game.id }]);
+      expect((await start()).data.content).toContain("入室中の人だけ");
+      await enterRoom(db, { roomId: 2, userId: a.id, source: "web", now });
+      const started = await start();
+      expect(started.data.content).toContain("「スマブラSP」を開始しました");
+      expect(started.data.flags).toBe(EPHEMERAL);
+
+      // 状況は全員に表示し、参加のボタンを付ける
+      const status = await command(bId, "now");
+      expect(status.data.flags).toBeUndefined();
+      const customId = status.data.components![0]!.components[0]!.custom_id;
+      const press = () => send(bId, InteractionType.MESSAGE_COMPONENT, { custom_id: customId });
+
+      // ボタンのあるメッセージは書き換えず、押した人にだけ結果を返す
+      const refused = await press();
+      expect(refused.type).toBe(ResponseType.CHANNEL_MESSAGE);
+      expect(refused.data.flags).toBe(EPHEMERAL);
+      expect(refused.data.content).toContain("入室中の人だけ");
+      await enterRoom(db, { roomId: 2, userId: b.id, source: "web", now });
+      expect((await press()).data.content).toContain("「スマブラSP」に参加しました");
+      expect((await getGameStatus(db, now)).sessions[0]!.participants).toHaveLength(2);
+
+      expect((await command(aId, "leave")).data.content).toContain("抜けました");
+      expect((await command(bId, "end")).data.content).toContain("終了しました");
+      expect((await getGameStatus(db, now)).sessions).toEqual([]);
+      expect((await press()).data.content).toContain("既に終了しています");
     });
 
     test("/give は確認のボタンで自分の鍵を渡し、他の部員が押しても渡されない", async () => {

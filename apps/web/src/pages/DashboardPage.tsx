@@ -7,13 +7,22 @@ import { ReservationRow } from "../components/ReservationItem.tsx";
 import { OpenBadge, UnknownBadge } from "../components/RoomBadge.tsx";
 import { UserAvatar } from "../components/UserAvatar.tsx";
 import { useMe } from "../lib/auth.tsx";
-import { useRoomsQuery, useUpcomingReservationsQuery } from "../lib/queries.ts";
+import { jstDateString } from "../lib/format.ts";
+import { formatSlots } from "./plans/slots.ts";
+import {
+  useGameStatusQuery,
+  useRoomsQuery,
+  useUpcomingReservationsQuery,
+  useVisitPlansQuery,
+} from "../lib/queries.ts";
 
 const MAX_AVATARS = 5;
 
 export function DashboardPage() {
   const me = useMe();
   const rooms = useRoomsQuery();
+  const games = useGameStatusQuery();
+  const plans = useVisitPlansQuery(jstDateString(), 1);
   const reservations = useUpcomingReservationsQuery();
 
   return (
@@ -67,6 +76,70 @@ export function DashboardPage() {
                   <UnknownBadge />
                 </div>
               ),
+            )}
+          </div>
+        )}
+      </QueryState>
+
+      <div className="my-6 h-px bg-gray-200" />
+
+      <h2 className="text-xl font-bold text-gray-800">🎮 ゲーム状況</h2>
+      <QueryState query={games}>
+        {(data) => (
+          <div className="grid max-w-lg gap-2">
+            {data.sessions.map((s) => (
+              <Link key={s.id} to="/games" className="card flex items-center justify-between gap-3">
+                <span className="min-w-0">
+                  <span className="block truncate font-bold text-gray-800">{s.game.name}</span>
+                  {s.note && <span className="block truncate text-xs text-gray-500">{s.note}</span>}
+                </span>
+                <span className="shrink-0 text-sm text-gray-600">
+                  {s.recruitCount && `📣 @${s.recruitCount} 募集中・`}
+                  {s.participants.length}人
+                </span>
+              </Link>
+            ))}
+            {data.sessions.length === 0 && (
+              <div className="card py-8 text-center text-gray-500">
+                プレイ中のゲームはありません
+              </div>
+            )}
+            {/* 報告し忘れを減らすため、第２部室にいてゲームに参加していない人に案内する */}
+            {data.isInside && !data.sessions.some((s) => s.isJoined) && (
+              <Link to="/games" className="btn btn-primary">
+                ゲームを始める・参加する
+              </Link>
+            )}
+          </div>
+        )}
+      </QueryState>
+
+      <div className="my-6 h-px bg-gray-200" />
+
+      <div className="flex max-w-lg items-center justify-between">
+        <h2 className="text-xl font-bold text-gray-800">🙋 今日の来室予定</h2>
+        <Link to="/plans" className="btn btn-secondary text-sm">
+          予定を見る・登録
+        </Link>
+      </div>
+      <QueryState query={plans}>
+        {(data) => (
+          <div className="grid max-w-lg gap-2">
+            {data.plans.length > 0 ? (
+              data.plans.map((p) => (
+                <div key={p.id} className="card flex items-center gap-3 py-3">
+                  <UserAvatar user={p.user} size="small" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-gray-800">
+                      {p.user.displayName}
+                    </p>
+                    <p className="text-xs text-gray-500">{p.room.name}</p>
+                  </div>
+                  <span className="shrink-0 text-sm text-gray-600">{formatSlots(p)}</span>
+                </div>
+              ))
+            ) : (
+              <div className="card py-8 text-center text-gray-500">今日の来室予定はありません</div>
             )}
           </div>
         )}

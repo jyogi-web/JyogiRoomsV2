@@ -6,6 +6,7 @@ import * as cards from "../domain/cards.ts";
 import * as keys from "../domain/keys.ts";
 import * as reservations from "../domain/reservations.ts";
 import * as rooms from "../domain/rooms.ts";
+import * as visitPlans from "../domain/visit-plans.ts";
 import * as stats from "../domain/stats.ts";
 import { listAppUpdates } from "../domain/admin.ts";
 import type { UserSummary } from "../domain/users.ts";
@@ -37,6 +38,11 @@ const reservationBody = z.object({
   startTime: z.string(),
   endTime: z.string(),
   purpose: z.string().max(100).nullish(),
+});
+
+const visitPlanTime = z.object({
+  slots: z.array(z.number().int()).max(visitPlans.LAST_SLOT),
+  openEnded: z.boolean(),
 });
 
 function serializeReservation(r: reservations.Reservation) {
@@ -284,6 +290,72 @@ export const apiRoutes = new Hono<AppEnv>()
       actor: c.get("user"),
     });
     await notifyAfterResponse(c, [event]);
+    return c.json({ ok: true });
+  })
+
+  // ---------------------------------------------------------------- 来室予定
+  .get(
+    "/visit-plans",
+    validate("query", z.object({ from: dateString, to: dateString })),
+    async (c) => {
+      const { from, to } = c.req.valid("query");
+      const fromDate = parseJstDate(from);
+      const toDate = parseJstDate(to);
+      if (!fromDate || !toDate || toDate <= fromDate) {
+        throw badRequest("期間の指定が正しくありません");
+      }
+      if (toDate.getTime() - fromDate.getTime() > 62 * 24 * 60 * 60 * 1000) {
+        throw badRequest("期間は62日以内で指定してください");
+      }
+      const db = c.get("db");
+      const plans = await visitPlans.listVisitPlans(db, { from, to });
+      return c.json({
+        rooms: await rooms.listRooms(db),
+        plans: plans.map((p) => ({
+          ...p,
+          user: publicUser(p.user),
+          canEdit: visitPlans.canEditVisitPlan(c.get("user"), p.user.id),
+        })),
+      });
+    },
+  )
+  .post(
+    "/visit-plans",
+    validate(
+      "json",
+      visitPlanTime.extend({ date: dateString, roomId: z.number().int().positive() }),
+    ),
+    async (c) => {
+      const { date, roomId, ...time } = c.req.valid("json");
+      const id = await visitPlans.createVisitPlan(c.get("db"), {
+        date,
+        roomId,
+        time,
+        actor: c.get("user"),
+        now: new Date(),
+      });
+      return c.json({ id }, 201);
+    },
+  )
+  .patch(
+    "/visit-plans/:id",
+    validate("param", idParam),
+    validate("json", visitPlanTime),
+    async (c) => {
+      await visitPlans.updateVisitPlan(c.get("db"), {
+        id: c.req.valid("param").id,
+        time: c.req.valid("json"),
+        actor: c.get("user"),
+        now: new Date(),
+      });
+      return c.json({ ok: true });
+    },
+  )
+  .delete("/visit-plans/:id", validate("param", idParam), async (c) => {
+    await visitPlans.deleteVisitPlan(c.get("db"), {
+      id: c.req.valid("param").id,
+      actor: c.get("user"),
+    });
     return c.json({ ok: true });
   })
 

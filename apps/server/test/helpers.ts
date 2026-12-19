@@ -36,6 +36,10 @@ export function setupTestDb() {
 }
 
 const TABLES = [
+  "visit_plans",
+  "game_participants",
+  "game_sessions",
+  "games",
   "reader_requests",
   "user_sessions",
   "access_tokens",

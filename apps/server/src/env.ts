@@ -13,7 +13,7 @@ import type { SessionUser } from "./auth/session.ts";
 export interface Env {
   /** PostgreSQL への接続（本番は Hyperdrive 経由で Neon、ローカルは docker compose の DB） */
   HYPERDRIVE: Hyperdrive;
-  /** 閲覧ログ（Cloudflare D1）。未設定なら記録しない */
+  /** 閲覧ログと、部室の Wi-Fi の接続元（Cloudflare D1）。未設定なら記録しない */
   VIEW_LOGS_DB?: D1Database;
   /** 施錠アナウンス設定のキャッシュなど（Cloudflare KV） */
   CACHE?: KVNamespace;
@@ -29,6 +29,12 @@ export interface Env {
   ANNOUNCE_CHANNEL_ID?: string;
   /** 入退室の通知を送るチャンネル（未設定なら ANNOUNCE_CHANNEL_ID） */
   ENTRY_CHANNEL_ID?: string;
+  /** ゲーム状況の通知を送るチャンネル（未設定なら入退室と同じチャンネル） */
+  GAME_CHANNEL_ID?: string;
+  /** "true" のときだけ、部室の Wi-Fi に接続中の部員が Web から入室できる */
+  WIFI_ENTRY_ENABLED?: string;
+  /** 上の対象にしないネットワークのグローバル IP アドレス（学内 Wi-Fi など。カンマ区切り） */
+  WIFI_ENTRY_BLOCKED_IPS?: string;
   /** 予約通知で鍵の所持者をメンションする部室（既定: 3） */
   NOTIFY_ROOM_ID?: string;
 

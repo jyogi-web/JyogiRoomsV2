@@ -3,15 +3,19 @@
 // - 通知は操作が DB に確定した後に送る。送信に失敗しても操作は取り消さない
 // - Bot トークンや送信先が未設定の環境（ローカル開発など）では、送信内容をログに出すだけにする
 import type { Env } from "../env.ts";
+import type { GameEvent } from "../domain/game-sessions.ts";
 import type { KeyEvent } from "../domain/keys.ts";
 import type { ReservationEvent } from "../domain/reservations.ts";
 import type { ExitSource, RoomEvent, RoomRef } from "../domain/rooms.ts";
 import type { UserSummary } from "../domain/users.ts";
+import { formatDuration } from "../bot/options.ts";
 import { toJstParts } from "../lib/time.ts";
+import type { ActionRow } from "../bot/types.ts";
+import { ButtonStyle, ComponentType } from "../bot/types.ts";
 import { postChannelMessage } from "./rest.ts";
 import { logError } from "../lib/log.ts";
 
-export type NotificationEvent = RoomEvent | KeyEvent | ReservationEvent;
+export type NotificationEvent = RoomEvent | KeyEvent | ReservationEvent | GameEvent;
 
 export interface DiscordMessage {
   content?: string;
@@ -21,16 +25,39 @@ export interface DiscordMessage {
     color?: number;
     timestamp?: string;
   }>;
+  components?: Array<ActionRow>;
   allowed_mentions?: { parse?: Array<string>; users?: Array<string> };
 }
 
 /** 送信先チャンネルとメッセージ */
 export interface OutgoingMessage {
-  channel: "announce" | "entry";
+  channel: "announce" | "entry" | "game";
   body: DiscordMessage;
 }
 
 const COLORS = { green: 0x00cc66, orange: 0xff9900, blue: 0x0099ff, red: 0xff3333 } as const;
+
+export const GAMES_LINK = "[Webアプリで見る](https://rooms.jyogi.net/games)";
+
+/** 「参加する」ボタンの custom_id の prefix（押されたときの処理は bot/commands/games.ts） */
+export const GAME_JOIN_PREFIX = "game-join";
+
+const noteLine = (note: string | null) => (note ? `\n📝 ${note}` : "");
+
+/** 押した本人がゲームに参加するボタン */
+export function joinButtons(items: Array<{ sessionId: number; label: string }>): Array<ActionRow> {
+  return [
+    {
+      type: ComponentType.ACTION_ROW,
+      components: items.map(({ sessionId, label }) => ({
+        type: ComponentType.BUTTON,
+        style: ButtonStyle.SUCCESS,
+        label,
+        custom_id: `${GAME_JOIN_PREFIX}:${sessionId}`,
+      })),
+    },
+  ];
+}
 
 /** 部室番号ごとのカスタム絵文字（じょぎ Discord サーバーの絵文字） */
 const ROOM_EMOJIS: Record<string, string> = {
@@ -90,18 +117,21 @@ export function buildMessages(
           },
         },
       ];
-    case "room_entered":
+    case "room_entered": {
+      // 学生証による入室が標準のため、Web からの入室だけ方法を表示する
+      const source = event.source === "web" ? `\n⏏️ ${EXIT_SOURCE_LABELS.web}` : "";
       return [
         {
           channel: "entry",
           body: embed(
             "🟢 入室しました",
-            `🚪 ${roomLabel(event.room)}\n👤 ${mention(event.user)}`,
+            `🚪 ${roomLabel(event.room)}\n👤 ${mention(event.user)}${source}`,
             COLORS.green,
             now,
           ),
         },
       ];
+    }
     case "room_exited": {
       const source =
         event.source === "forced"
@@ -187,13 +217,83 @@ export function buildMessages(
       }
       return messages;
     }
+    case "game_recruiting":
+      return [
+        {
+          channel: "game",
+          body: {
+            ...embed(
+              "📣 参加者募集",
+              `${event.room.name}で **${event.game.name}** を一緒に遊ぶ人を **@${event.recruitCount}** 募集中です！（現在${event.count}人）${noteLine(event.note)}\n${GAMES_LINK}`,
+              COLORS.green,
+              now,
+            ),
+            components: joinButtons([{ sessionId: event.sessionId, label: "参加する" }]),
+          },
+        },
+      ];
+    case "game_started":
+    case "game_changed": {
+      const details =
+        event.type === "game_started"
+          ? `${noteLine(event.note)}${event.recruitCount ? `\n📣 **@${event.recruitCount}** 募集中` : ""}`
+          : "";
+      const [title, summary] =
+        event.type === "game_started"
+          ? ["🎮 ゲーム開始", `現在、${event.room.name}で **${event.game.name}** をプレイ中です！`]
+          : ["🔄 ゲーム変更", `${event.previousGame.name} → **${event.game.name}**`];
+      return [
+        {
+          channel: "game",
+          body: {
+            ...embed(
+              title,
+              `${summary}${details}\n👥 ${event.participants.map(mention).join(" ")}\n${GAMES_LINK}`,
+              COLORS.blue,
+              now,
+            ),
+            components: joinButtons([{ sessionId: event.sessionId, label: "参加する" }]),
+          },
+        },
+      ];
+    }
+    case "game_joined":
+    case "game_left": {
+      const joined = event.type === "game_joined";
+      return [
+        {
+          channel: "game",
+          body: embed(
+            joined ? "➕ 途中参加" : "➖ 途中退出",
+            `${mention(event.user)} が **${event.game.name}** ${joined ? "に参加しました" : "から抜けました"}（現在${event.count}人）`,
+            joined ? COLORS.green : COLORS.orange,
+            now,
+          ),
+        },
+      ];
+    }
+    case "game_ended": {
+      const seconds = (event.endedAt.getTime() - event.startedAt.getTime()) / 1000;
+      return [
+        {
+          channel: "game",
+          body: embed(
+            "🏁 ゲーム終了",
+            `**${event.game.name}** のプレイが終了しました（${formatDuration(seconds)}）\n👥 ${event.participants.map(mention).join(" ")}`,
+            COLORS.orange,
+            now,
+          ),
+        },
+      ];
+    }
   }
 }
 
-function channelIdOf(env: Env, channel: OutgoingMessage["channel"]) {
-  return channel === "entry"
-    ? env.ENTRY_CHANNEL_ID || env.ANNOUNCE_CHANNEL_ID
-    : env.ANNOUNCE_CHANNEL_ID;
+type ChannelSettings = Pick<Env, "ANNOUNCE_CHANNEL_ID" | "ENTRY_CHANNEL_ID" | "GAME_CHANNEL_ID">;
+
+export function channelIdOf(env: ChannelSettings, channel: OutgoingMessage["channel"]) {
+  const entry = env.ENTRY_CHANNEL_ID || env.ANNOUNCE_CHANNEL_ID;
+  return { announce: env.ANNOUNCE_CHANNEL_ID, entry, game: env.GAME_CHANNEL_ID || entry }[channel];
 }
 
 /** メッセージを送信する。失敗してもログに残すだけで例外は投げない */

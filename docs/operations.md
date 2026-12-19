@@ -10,7 +10,7 @@
 | Worker `jyogi-rooms` | Web・API・Discord Bot・施錠アナウンス。カスタムドメイン `rooms.jyogi.net` |
 | PostgreSQL（Neon） | 旧システムから引き継いだ DB。Worker からは Hyperdrive 経由で接続する |
 | Hyperdrive | Worker と Neon の間の接続プール。**クエリのキャッシュは無効にする**（有効だと部室状況が最大60秒古くなるため） |
-| D1 `jyogi-view-logs` | 閲覧ログ。旧 `view-log-worker` が使っていたものを引き継ぐ |
+| D1 `jyogi-view-logs` | 閲覧ログ（旧 `view-log-worker` が使っていたものを引き継ぐ）と、部室の Wi-Fi の接続元 |
 | KV | 施錠アナウンス設定のキャッシュ（Cron が毎分 DB に接続して Neon が休止できなくなるのを防ぐ） |
 | Cron Trigger | 毎分起動し、設定した時刻に施錠アナウンスを送る |
 
@@ -26,6 +26,9 @@
 | `DISCORD_GUILD_ID` | `wrangler.jsonc` の `vars` | じょぎ Discord サーバーの ID。設定済み |
 | `ANNOUNCE_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 予約・鍵・開閉室の通知と施錠アナウンスを送るチャンネル。設定済み |
 | `ENTRY_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 入退室の通知を送るチャンネル。設定済み |
+| `GAME_CHANNEL_ID` | `wrangler.jsonc` の `vars` | ゲームの開始・募集・参加などの通知を送るチャンネル。設定済み。空なら入退室と同じチャンネルに送る。Bot に「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限が必要 |
+| `WIFI_ENTRY_ENABLED` | `wrangler.jsonc` の `vars` | `true` にすると、部室の Wi-Fi に接続中の部員が Web から入室できる（6章「Wi-Fi による入室」）。既定は `false` |
+| `WIFI_ENTRY_BLOCKED_IPS` | `wrangler.jsonc` の `vars` | Wi-Fi による入室を許可しないグローバル IP アドレス（学内 Wi-Fi。カンマ区切り） |
 | `DISCORD_CLIENT_SECRET` | Worker のシークレット | OAuth2 のクライアントシークレット。設定済み |
 | `DISCORD_BOT_TOKEN` | Worker のシークレット | Bot トークン（通知の送信・サーバー所属の確認）。設定済み |
 | `DISCORD_PUBLIC_KEY` | Worker のシークレット | Interactions の署名検証用の公開鍵。設定済み |
@@ -177,7 +180,7 @@ $env:DATABASE_URL = "postgres://postgres:restore@127.0.0.1:55432/restored"
    pnpm -C apps/server exec wrangler d1 migrations list VIEW_LOGS_DB --remote --profile jyogi
    ```
 
-   「適用待ちのマイグレーションはない」と表示されることを確認する（`apps/server/d1-migrations` は旧 view-log-worker のマイグレーションと同じファイル）。
+   `0001`・`0002` が適用待ちに表示されないことを確認する（`0001`・`0002` は旧 view-log-worker と同じファイル。`0003_room_networks` は Wi-Fi による入室を使う場合だけ適用する）。
 
 5. **Discord Developer Portal**（旧システムの Bot と同じアプリケーションを使う）
    - OAuth2 → Redirects に `https://rooms.jyogi.net/auth/callback` を追加する
@@ -447,6 +450,39 @@ API_URL=https://rooms.jyogi.net/api/rooms/<部室ID>/touch   # 第１部室=1、
 API_KEY=<READER_API_KEY と同じ値>
 ```
 
+### Wi-Fi による入室
+
+部室の Wi-Fi に接続している部員だけが、Web から入室できる機能です（既定は無効）。
+部室の Raspberry Pi が毎分リクエストを送り、サーバーは、その接続元と同じグローバル IP アドレスからの操作を部室の Wi-Fi とみなします。部員の端末の登録は不要です。
+
+**有効にする前に確認すること**
+
+- 部員が使う部室の Wi-Fi ごとに、そこに接続した Raspberry Pi が1台あること。
+  Wi-Fi が複数あっても、次の `ip=` の値が同じなら1台でよい
+- 部室の外と、グローバル IP アドレスが違うこと。ルーターを学内ネットワークにつなぐ場合、大学全体が同じアドレスになり、部室の外からも入室できてしまうことがある。
+  部室の Wi-Fi と、学内の別の Wi-Fi で `https://rooms.jyogi.net/cdn-cgi/trace` を開き、`ip=` の値が違うことを確認する。**同じ場合、この機能は使えない**
+- Wi-Fi は全部室で共通のため、どの部室にいるかは区別できない。入室する部室は本人が選ぶ（別の部室も選べてしまう）
+- スマートフォンがモバイル通信・VPN・iCloud プライベートリレーを使っていると、部室にいても入室できないことがある
+
+**手順**
+
+1. D1 にテーブルを追加する（既存の閲覧ログは変更しない）
+
+   ```powershell
+   pnpm -C apps/server exec wrangler d1 migrations apply VIEW_LOGS_DB --remote --profile jyogi
+   ```
+
+2. `wrangler.jsonc` の `WIFI_ENTRY_BLOCKED_IPS` に学内 Wi-Fi の `ip=` の値を設定し、`WIFI_ENTRY_ENABLED` を `"true"` にしてデプロイする。
+   学内 Wi-Fi の値が複数ある場合（場所や時間で変わる場合）は、カンマ区切りですべて設定する。Raspberry Pi が誤って学内 Wi-Fi につながっても、学内から入室できないようにするため
+3. Raspberry Pi の `crontab -e` に次の2行を追加する（第１〜第３部室の分をまとめて、IPv4 と IPv6 の両方で報告する。API キーは学生証リーダーの `.env` を使う）
+
+   ```
+   * * * * * . ~/JyogiRooms_raspi/.env; curl -4 -sf -m 20 -o /dev/null -X POST -H "X-Api-Key: $API_KEY" "${API_URL\%/rooms/*}/rooms/[1-3]/network"
+   * * * * * . ~/JyogiRooms_raspi/.env; curl -6 -sf -m 20 -o /dev/null -X POST -H "X-Api-Key: $API_KEY" "${API_URL\%/rooms/*}/rooms/[1-3]/network"
+   ```
+
+止めるときは `WIFI_ENTRY_ENABLED` を `"false"` に戻してデプロイし、crontab の行を削除します。学生証による入退室には影響しません。
+
 ### API キー・トークンの再発行
 
 - `READER_API_KEY`: `pnpm -C apps/server exec wrangler secret put READER_API_KEY --profile jyogi` で変更し、3台のリーダーの `.env` を更新する（更新するまでそのリーダーは使えなくなる）
@@ -465,7 +501,7 @@ API_KEY=<READER_API_KEY と同じ値>
 Neon の Free プランは月 100 CU-hours で、5分間クエリがないと自動停止します。常に DB が稼働し続けないよう、次のようにしています。
 
 - 施錠アナウンスの Cron（毎分）は KV にキャッシュした設定を参照し、DB には問い合わせない
-- Web の部室状況の自動更新は、画面を操作している間だけ行う（5分間操作がないと止まる）
+- Web の部室状況・ゲーム状況の自動更新は、画面を操作している間だけ行う（5分間操作がないと止まる）
 - Hyperdrive のクエリキャッシュは無効だが、接続を保持しているだけでは Neon の自動停止は妨げられない（Neon はクエリの有無で判定する）
 
 定期的に DB へ問い合わせる処理（ポーリングや Cron）を追加する場合は、この点に注意してください。

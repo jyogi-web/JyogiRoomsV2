@@ -3,8 +3,19 @@ import { DAY_MS, JST_OFFSET_MS, toJstParts } from "../lib/time.ts";
 import type { Embed, Interaction, MessageData } from "./types.ts";
 import { OptionType } from "./types.ts";
 
+/** 選ばれたサブコマンド（/game now の now） */
+function subcommandOf(interaction: Interaction) {
+  return interaction.data?.options?.find((o) => o.type === OptionType.SUB_COMMAND);
+}
+export const getSubcommand = (i: Interaction) => subcommandOf(i)?.name ?? null;
+
+/** 入力されたオプション（サブコマンドがあれば、その中のオプション） */
+function optionsOf(interaction: Interaction) {
+  return (subcommandOf(interaction) ?? interaction.data)?.options;
+}
+
 function option(interaction: Interaction, name: string, type: number) {
-  return interaction.data?.options?.find((o) => o.name === name && o.type === type)?.value;
+  return optionsOf(interaction)?.find((o) => o.name === name && o.type === type)?.value;
 }
 
 export const getString = (i: Interaction, name: string) =>
@@ -19,7 +30,7 @@ export const getUserId = (i: Interaction, name: string) =>
 
 /** オートコンプリートで入力中の文字列 */
 export function getFocusedValue(interaction: Interaction) {
-  const focused = interaction.data?.options?.find((o) => o.focused);
+  const focused = optionsOf(interaction)?.find((o) => o.focused);
   return focused?.value === undefined ? "" : String(focused.value);
 }
 

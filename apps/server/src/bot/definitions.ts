@@ -1,6 +1,7 @@
 // スラッシュコマンドの定義（Discord に登録する内容）
 // 変更したら `pnpm bot:register` で Discord に登録する（本番は main への Push 時に CI が登録する）
 // https://discord.com/developers/docs/interactions/application-commands
+import { RECRUIT_MAX } from "../domain/games.ts";
 import { OptionType } from "./types.ts";
 
 const PUBLIC_OPTION = {
@@ -25,7 +26,42 @@ const ROOM_CHOICES = [
   { name: "3", value: "3" },
 ];
 
-export const commandDefinitions = [
+const GAME_OPTION = {
+  name: "game",
+  description: "遊ぶゲーム（候補から選択。ない場合はWebアプリで追加）",
+  type: OptionType.INTEGER,
+  required: true,
+  autocomplete: true,
+};
+
+const GAME_MEMO_OPTION = {
+  name: "memo",
+  description: "ひとことメモ（例: 星墓プレイ中、白犬隊）",
+  type: OptionType.STRING,
+  required: false,
+  max_length: 50,
+};
+
+interface OptionDefinition {
+  name: string;
+  description: string;
+  type: number;
+  required?: boolean;
+  /** 入力できる文字数（STRING のみ） */
+  max_length?: number;
+  autocomplete?: boolean;
+  choices?: Array<{ name: string; value: string | number }>;
+  /** サブコマンドのオプション */
+  options?: Array<OptionDefinition>;
+}
+
+interface CommandDefinition {
+  name: string;
+  description: string;
+  options?: Array<OptionDefinition>;
+}
+
+export const commandDefinitions: Array<CommandDefinition> = [
   {
     name: "list",
     description: "今後の予約一覧を表示します",
@@ -181,6 +217,53 @@ export const commandDefinitions = [
   {
     name: "exit",
     description: "入室中の部室から退室します（学生証のタッチし忘れに）",
+  },
+  {
+    name: "game",
+    description: "第２部室のゲーム状況を確認・操作します",
+    options: [
+      {
+        name: "now",
+        description: "プレイ中のゲームと参加者を表示します（参加もできます）",
+        type: OptionType.SUB_COMMAND,
+        options: [PUBLIC_OPTION],
+      },
+      {
+        name: "start",
+        description: "ゲームを始めます（第２部室に入室中の人のみ）",
+        type: OptionType.SUB_COMMAND,
+        options: [GAME_OPTION, GAME_MEMO_OPTION],
+      },
+      {
+        name: "bosyu",
+        description: "一緒に遊ぶ人を募集します（第２部室に入室中の人のみ）",
+        type: OptionType.SUB_COMMAND,
+        options: [
+          GAME_OPTION,
+          {
+            name: "ninzu",
+            description: "あと何人募集するか",
+            type: OptionType.INTEGER,
+            required: true,
+            choices: Array.from({ length: RECRUIT_MAX }, (_, i) => ({
+              name: `@${i + 1}募集`,
+              value: i + 1,
+            })),
+          },
+          GAME_MEMO_OPTION,
+        ],
+      },
+      {
+        name: "leave",
+        description: "参加中のゲームから抜けます",
+        type: OptionType.SUB_COMMAND,
+      },
+      {
+        name: "end",
+        description: "参加中のゲームを終了します",
+        type: OptionType.SUB_COMMAND,
+      },
+    ],
   },
   {
     name: "rank",
