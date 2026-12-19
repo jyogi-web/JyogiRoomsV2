@@ -84,7 +84,7 @@ apps/
     │   ├── discord/          Discord への通知・API 呼び出し
     │   └── db/               DB のスキーマと接続
     ├── drizzle/              DB のマイグレーション（SQL）
-    ├── d1-migrations/        閲覧ログ（D1）のマイグレーション
+    ├── d1-migrations/        閲覧ログ・部員の端末（D1）のマイグレーション
     ├── scripts/              開発・運用のためのスクリプト
     └── test/                 テスト
 ```
@@ -141,6 +141,7 @@ admin・manager・member・observer それぞれの権限で表示や操作を�
 | `pnpm db:up` / `pnpm db:down` | ローカルの DB を起動・停止する |
 | `pnpm db:reset` | ローカルの DB を作り直す（サンプルデータに戻る） |
 | `pnpm touch <部室ID> <カードUID>` | 学生証リーダーのタッチを再現する |
+| `pnpm wifi <部室ID> <MACアドレス>` | 部室の Wi-Fi への接続確認を再現する |
 | `pnpm bot <コマンド> [オプション=値]` | Discord のスラッシュコマンドを再現する |
 
 Push する前に `pnpm ready` が成功することを確認してください。GitHub でも同じ確認（CI）が自動で実行されます。
@@ -230,6 +231,17 @@ Content-Type: application/json
 
 レスポンスは `{"action":"enter"|"exit"|"registration", "user":{...}, ...}`、エラー時は `{"error":"..."}` です。
 通信エラーで再送する場合は、同じタッチに同じ `Idempotency-Key` ヘッダーを付けると、入退室が二重に反転しません（任意）。
+
+### Wi-Fi による入室の動作確認
+
+Web の「学生証管理」で端末の MAC アドレス（例: `a2:b3:c4:d5:e6:f7`）を登録し、次のコマンドで接続を再現します。5分間、「部室状況」に「入室する」ボタンが表示されます。
+
+```bash
+pnpm wifi 1 a2:b3:c4:d5:e6:f7      # 第１部室の Wi-Fi に接続していることにする
+```
+
+以前に作った環境では、先に `pnpm -C apps/server d1:migrate` を実行し、`apps/server/.dev.vars` に `WIFI_ENTRY_ENABLED=true` を追加してください。
+実際の確認は、部室の Raspberry Pi で動かす `raspi/wifi_presence.py` が行います（設置方法は [docs/operations.md](./docs/operations.md)）。
 
 ### ゲーム状況の動作確認
 

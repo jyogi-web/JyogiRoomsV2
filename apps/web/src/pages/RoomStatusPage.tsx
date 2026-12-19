@@ -9,10 +9,12 @@ import { useMe } from "../lib/auth.tsx";
 import { formatTime } from "../lib/format.ts";
 import { useApiMutation } from "../lib/mutation.ts";
 import type { OkRoom } from "../lib/queries.ts";
-import { queryKeys, useRoomsQuery } from "../lib/queries.ts";
+import { queryKeys, useDeviceQuery, useRoomsQuery } from "../lib/queries.ts";
 
 export function RoomStatusPage() {
   const rooms = useRoomsQuery();
+  const device = useDeviceQuery();
+  const connectedRoomIds = device.data?.connectedRoomIds ?? [];
 
   // 閲覧ログ（どれくらい部室状況が見られているかの把握に使う）
   useEffect(() => {
@@ -33,7 +35,11 @@ export function RoomStatusPage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {data.rooms.map((room) =>
               room.ok ? (
-                <RoomCard key={room.room.id} room={room} />
+                <RoomCard
+                  key={room.room.id}
+                  room={room}
+                  isWifiConnected={connectedRoomIds.includes(room.room.id)}
+                />
               ) : (
                 <div key={room.room.id} className="card p-5">
                   <div className="flex items-center justify-between">
@@ -51,13 +57,18 @@ export function RoomStatusPage() {
   );
 }
 
-function RoomCard({ room }: { room: OkRoom }) {
+function RoomCard({ room, isWifiConnected }: { room: OkRoom; isWifiConnected: boolean }) {
   const me = useMe();
   const roomId = String(room.room.id);
   // 退室・閉室するとゲームからも抜けるため、ゲーム状況も更新する
   const invalidate = [queryKeys.rooms, queryKeys.me, queryKeys.games];
   const isInside = room.occupants.some((o) => o.user.id === me.user.id);
 
+  const enter = useApiMutation({
+    mutationFn: () => call(api.api.rooms[":roomId"].enter.$post({ param: { roomId } })),
+    successMessage: `${room.room.name}に入室しました`,
+    invalidate: [...invalidate, queryKeys.device],
+  });
   const exit = useApiMutation({
     mutationFn: () => call(api.api.rooms[":roomId"].exit.$post({ param: { roomId } })),
     successMessage: `${room.room.name}から退室しました`,
@@ -84,7 +95,8 @@ function RoomCard({ room }: { room: OkRoom }) {
     successMessage: (_, user) => `${user.displayName}を${room.room.name}から退室させました`,
     invalidate,
   });
-  const busy = exit.isPending || close.isPending || open.isPending || forceExit.isPending;
+  const busy =
+    enter.isPending || exit.isPending || close.isPending || open.isPending || forceExit.isPending;
 
   return (
     <div className={`card p-5 ${room.isOpen ? "" : "!border-gray-200 !bg-gray-100"}`}>
@@ -142,6 +154,17 @@ function RoomCard({ room }: { room: OkRoom }) {
       </div>
 
       <div className="flex gap-2">
+        {/* 部室の Wi-Fi への接続を確認できている間だけ表示する（サーバーでも検証する） */}
+        {isWifiConnected && !isInside && (
+          <button
+            type="button"
+            disabled={busy}
+            className="btn btn-primary flex-1 text-sm"
+            onClick={() => enter.mutate()}
+          >
+            📶 入室する
+          </button>
+        )}
         {isInside && (
           <button
             type="button"

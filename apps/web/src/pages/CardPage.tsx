@@ -7,6 +7,7 @@ import { formatFullDate } from "../lib/format.ts";
 import { useApiMutation } from "../lib/mutation.ts";
 import { queryKeys } from "../lib/queries.ts";
 import { CardRegistration } from "./card/CardRegistration.tsx";
+import { DeviceSection } from "./card/DeviceSection.tsx";
 import { StudentCardBox } from "./card/StudentCardBox.tsx";
 
 export function CardPage() {
@@ -19,6 +20,8 @@ export function CardPage() {
       <QueryState query={card}>
         {(data) => (data.card ? <RegisteredCard card={data.card} /> : <CardRegistration />)}
       </QueryState>
+
+      <DeviceSection />
 
       <UsageGuide />
     </div>

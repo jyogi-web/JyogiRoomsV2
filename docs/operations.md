@@ -10,7 +10,7 @@
 | Worker `jyogi-rooms` | Web・API・Discord Bot・施錠アナウンス。カスタムドメイン `rooms.jyogi.net` |
 | PostgreSQL（Neon） | 旧システムから引き継いだ DB。Worker からは Hyperdrive 経由で接続する |
 | Hyperdrive | Worker と Neon の間の接続プール。**クエリのキャッシュは無効にする**（有効だと部室状況が最大60秒古くなるため） |
-| D1 `jyogi-view-logs` | 閲覧ログ。旧 `view-log-worker` が使っていたものを引き継ぐ |
+| D1 `jyogi-view-logs` | 閲覧ログ（旧 `view-log-worker` が使っていたものを引き継ぐ）と、部員の端末の Wi-Fi 接続確認 |
 | KV | 施錠アナウンス設定のキャッシュ（Cron が毎分 DB に接続して Neon が休止できなくなるのを防ぐ） |
 | Cron Trigger | 毎分起動し、設定した時刻に施錠アナウンスを送る |
 
@@ -26,6 +26,7 @@
 | `DISCORD_GUILD_ID` | `wrangler.jsonc` の `vars` | じょぎ Discord サーバーの ID。設定済み |
 | `ANNOUNCE_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 予約・鍵・開閉室の通知と施錠アナウンスを送るチャンネル。設定済み |
 | `ENTRY_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 入退室とゲーム状況の通知を送るチャンネル。設定済み |
+| `WIFI_ENTRY_ENABLED` | `wrangler.jsonc` の `vars` | `true` にすると、部室の Wi-Fi に接続中の部員が Web から入室できる（6章「Wi-Fi による入室」）。既定は `false` |
 | `DISCORD_CLIENT_SECRET` | Worker のシークレット | OAuth2 のクライアントシークレット。設定済み |
 | `DISCORD_BOT_TOKEN` | Worker のシークレット | Bot トークン（通知の送信・サーバー所属の確認）。設定済み |
 | `DISCORD_PUBLIC_KEY` | Worker のシークレット | Interactions の署名検証用の公開鍵。設定済み |
@@ -177,7 +178,7 @@ $env:DATABASE_URL = "postgres://postgres:restore@127.0.0.1:55432/restored"
    pnpm -C apps/server exec wrangler d1 migrations list VIEW_LOGS_DB --remote --profile jyogi
    ```
 
-   「適用待ちのマイグレーションはない」と表示されることを確認する（`apps/server/d1-migrations` は旧 view-log-worker のマイグレーションと同じファイル）。
+   `0001`・`0002` が適用待ちに表示されないことを確認する（`0001`・`0002` は旧 view-log-worker と同じファイル。`0003_user_devices` は Wi-Fi による入室を使う場合だけ適用する）。
 
 5. **Discord Developer Portal**（旧システムの Bot と同じアプリケーションを使う）
    - OAuth2 → Redirects に `https://rooms.jyogi.net/auth/callback` を追加する
@@ -446,6 +447,40 @@ Cloudflare の管理画面 → Workers → `jyogi-rooms` → ログ で、エラ
 API_URL=https://rooms.jyogi.net/api/rooms/<部室ID>/touch   # 第１部室=1、第２部室=2、第３部室=3
 API_KEY=<READER_API_KEY と同じ値>
 ```
+
+### Wi-Fi による入室
+
+部室の Raspberry Pi が Wi-Fi 上の端末を毎分調べ、登録済みの端末を確認できた部員だけが Web から入室できる機能です（既定は無効）。
+
+**有効にする前に確認すること**
+
+- 部員の端末と Raspberry Pi が同じネットワークにあること。大学全体の Wi-Fi（広いネットワーク）や、端末同士の通信を禁止している Wi-Fi では使えない
+- ネットワーク内の全アドレスに通信を送るため、部室の Wi-Fi の管理者に了承を得ていること
+- 複数の部室が同じネットワークの場合、どの部室にいるかは区別できない。その場合は1部室だけに設置する
+- MAC アドレスは本人確認にはならない。部室に置いたままの機器を登録すれば、部室の外からも入室できてしまうことを了承の上で使う
+
+**手順**
+
+1. D1 にテーブルを追加する（既存の閲覧ログは変更しない）
+
+   ```powershell
+   pnpm -C apps/server exec wrangler d1 migrations apply VIEW_LOGS_DB --remote --profile jyogi
+   ```
+
+2. `raspi/wifi_presence.py` を Raspberry Pi の `~/JyogiRooms_raspi/` に置き、端末が見つかるか確認する（この時点では送信しない）
+
+   ```bash
+   cd ~/JyogiRooms_raspi && python3 wifi_presence.py --dry-run
+   ```
+
+3. `wrangler.jsonc` の `WIFI_ENTRY_ENABLED` を `"true"` にしてデプロイする
+4. Raspberry Pi の `crontab -e` に次の行を追加する（API キーは学生証リーダーの `.env` を使う）
+
+   ```
+   * * * * * cd ~/JyogiRooms_raspi && set -a && . ./.env && set +a && python3 wifi_presence.py
+   ```
+
+止めるときは `WIFI_ENTRY_ENABLED` を `"false"` に戻してデプロイし、crontab の行を削除します。学生証による入退室には影響しません。
 
 ### API キー・トークンの再発行
 

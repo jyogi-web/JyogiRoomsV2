@@ -1,6 +1,7 @@
 // アプリケーション全体のルーティング
 //
 //   /api/rooms/:id/touch  学生証リーダー（API キー認証）
+//   /api/rooms/:id/devices  部室の Wi-Fi 上の端末の報告（API キー認証）
 //   /api/admin/*          管理機能（admin / manager）
 //   /api/games/*          ゲーム状況（ログインが必要）
 //   /api/*                Web アプリ向け API（ログインが必要）
@@ -19,6 +20,7 @@ import { errorHandler, withDb } from "./middleware.ts";
 import { adminRoutes } from "./routes/admin.ts";
 import { apiRoutes } from "./routes/api.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { deviceReportRoutes, deviceRoutes } from "./routes/devices.ts";
 import { gameRoutes } from "./routes/games.ts";
 import { readerRoutes } from "./routes/reader.ts";
 
@@ -33,6 +35,8 @@ app.post("/interactions", (c) => handleInteraction(c.req.raw, c.env, c.execution
 // 他サイトからのフォーム送信などによる不正な操作を防ぐ（Origin ヘッダーの検証）
 app.use("/api/*", csrf());
 app.use("/auth/*", csrf());
+// PostgreSQL に接続しないよう、withDb より前に登録する
+app.route("/api", deviceReportRoutes);
 app.use("/api/*", withDb);
 app.use("/auth/*", withDb);
 
@@ -40,6 +44,7 @@ const routes = app
   .route("/api", readerRoutes)
   .route("/api/admin", adminRoutes)
   .route("/api/games", gameRoutes)
+  .route("/api", deviceRoutes)
   .route("/api", apiRoutes)
   .route("/auth", authRoutes);
 
