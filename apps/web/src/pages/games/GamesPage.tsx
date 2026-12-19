@@ -90,6 +90,8 @@ function GameCard({ sessions, isInside }: { sessions: Array<GameSession>; isInsi
 
 /** 一度に募集できる人数（サーバー側の上限と同じ） */
 const RECRUIT_MAX = 10;
+/** ボタン1つで募集できる人数（これより多い場合は「メモ・募集」から選ぶ） */
+const QUICK_RECRUIT_COUNTS = [1, 2, 3, 4];
 
 interface SessionDetails {
   note: string;
@@ -233,6 +235,18 @@ function SessionGroup({ session, isInside }: { session: GameSession; isInside: b
     invalidate,
     onSuccess: () => setDraft(null),
   });
+  const recruit = useApiMutation({
+    mutationFn: (recruitCount: number | null) =>
+      call(
+        api.api.games.sessions[":sessionId"].$patch({
+          param,
+          json: { note: session.note, recruitCount },
+        }),
+      ),
+    successMessage: (_, count) =>
+      count ? `@${count} でDiscordに募集しました` : "募集を終えました",
+    invalidate,
+  });
   const confirmPlaying = useApiMutation({
     mutationFn: () => call(api.api.games.sessions[":sessionId"].confirm.$post({ param })),
     invalidate,
@@ -243,6 +257,7 @@ function SessionGroup({ session, isInside }: { session: GameSession; isInside: b
     end.isPending ||
     change.isPending ||
     update.isPending ||
+    recruit.isPending ||
     confirmPlaying.isPending;
 
   return (
@@ -287,6 +302,41 @@ function SessionGroup({ session, isInside }: { session: GameSession; isInside: b
           </li>
         ))}
       </ul>
+
+      {session.isJoined && !draft && (
+        <div className="mt-4 rounded-xl bg-amber-50 p-3">
+          {session.recruitCount ? (
+            <button
+              type="button"
+              disabled={busy}
+              className="btn btn-secondary w-full text-sm"
+              onClick={() => recruit.mutate(null)}
+            >
+              募集を終える
+            </button>
+          ) : (
+            <>
+              <p className="mb-2 text-xs text-amber-800">
+                📣 あと何人？ 押すとすぐにDiscordで募集します
+              </p>
+              <div className="grid grid-cols-4 gap-2">
+                {QUICK_RECRUIT_COUNTS.map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    aria-label={`@${count} で募集する`}
+                    disabled={busy}
+                    className="btn btn-secondary text-sm"
+                    onClick={() => recruit.mutate(count)}
+                  >
+                    @{count}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="mt-4 flex flex-wrap gap-2">
         {!session.isJoined && isInside && (
