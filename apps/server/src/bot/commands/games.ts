@@ -1,4 +1,4 @@
-// ゲーム状況のコマンド: /game now・start・leave・end と、「参加する」ボタン
+// ゲーム状況のコマンド: /game now・start・bosyu・leave・end と、「参加する」ボタン
 import type { GameEvent, GameRef } from "../../domain/game-sessions.ts";
 import { activeSessionOfUser } from "../../domain/game-sessions.ts";
 import {
@@ -8,6 +8,7 @@ import {
   joinGame,
   leaveGame,
   listGames,
+  recruitPlayers,
   startGame,
 } from "../../domain/games.ts";
 import type { Db } from "../../db/client.ts";
@@ -17,7 +18,6 @@ import { findActor, notify, replyOnAppError } from "../account.ts";
 import {
   formatTime,
   getFocusedValue,
-  getBoolean,
   getInteger,
   getString,
   getSubcommand,
@@ -43,7 +43,7 @@ async function showNow(ctx: CommandContext): Promise<MessageData> {
   const grouped = sessions.toSorted((a, b) => firstIndex(a.game.id) - firstIndex(b.game.id));
   for (const [i, s] of grouped.entries()) {
     let section = grouped[i - 1]?.game.id === s.game.id ? "" : `### ${s.game.name}\n`;
-    section += `${formatTime(s.startedAt)}〜　**${s.participants.length}人**${s.recruiting ? "　📣 募集中" : ""}\n`;
+    section += `${formatTime(s.startedAt)}〜　**${s.participants.length}人**${s.recruitCount ? `　📣 **@${s.recruitCount}** 募集中` : ""}\n`;
     section += s.note ? `📝 ${s.note}\n` : "";
     section += `${s.participants.map((p) => `・${p.user.displayName}`).join("\n")}\n`;
     if (s.needsConfirmation) {
@@ -60,7 +60,7 @@ async function showNow(ctx: CommandContext): Promise<MessageData> {
     components: joinButtons(
       // ボタンの数に上限があるため、募集中のゲームを優先する
       sessions
-        .toSorted((a, b) => Number(b.recruiting) - Number(a.recruiting))
+        .toSorted((a, b) => Number(b.recruitCount !== null) - Number(a.recruitCount !== null))
         .slice(0, MAX_BUTTONS)
         .map((s) => ({
           sessionId: s.id,
@@ -94,13 +94,25 @@ async function start(ctx: CommandContext) {
     return reply("ゲームを候補から選んでください。");
   }
   const note = getString(ctx.interaction, "memo");
-  const recruiting = getBoolean(ctx.interaction, "recruit") ?? false;
+  return operate(ctx, (db, user) => startGame(db, { gameId, note, actor: user, now: ctx.now }), {
+    success: (game) => `「${game.name}」を開始しました。`,
+    failure: "ゲームを開始できませんでした。",
+  });
+}
+
+async function recruit(ctx: CommandContext) {
+  const gameId = getInteger(ctx.interaction, "game");
+  const recruitCount = getInteger(ctx.interaction, "ninzu");
+  if (gameId === null || recruitCount === null) {
+    return reply("ゲームと募集する人数を候補から選んでください。");
+  }
+  const note = getString(ctx.interaction, "memo");
   return operate(
     ctx,
-    (db, user) => startGame(db, { gameId, note, recruiting, actor: user, now: ctx.now }),
+    (db, user) => recruitPlayers(db, { gameId, note, recruitCount, actor: user, now: ctx.now }),
     {
-      success: (game) => `「${game.name}」を開始しました。`,
-      failure: "ゲームを開始できませんでした。",
+      success: (game) => `「${game.name}」を一緒に遊ぶ人を @${recruitCount} 募集しました。`,
+      failure: "募集できませんでした。",
     },
   );
 }
@@ -144,6 +156,8 @@ export const gameCommand: Command = {
         return showNow(ctx);
       case "start":
         return start(ctx);
+      case "bosyu":
+        return recruit(ctx);
       case "leave":
         return leave(ctx);
       case "end":

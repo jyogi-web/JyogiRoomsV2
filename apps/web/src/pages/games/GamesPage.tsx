@@ -88,9 +88,12 @@ function GameCard({ sessions, isInside }: { sessions: Array<GameSession>; isInsi
   );
 }
 
+/** 一度に募集できる人数（サーバー側の上限と同じ） */
+const RECRUIT_MAX = 10;
+
 interface SessionDetails {
   note: string;
-  recruiting: boolean;
+  recruitCount: number | null;
 }
 
 /** メモと募集の入力欄（どちらも任意） */
@@ -107,25 +110,31 @@ function DetailsFields({
         type="text"
         className="input text-sm"
         aria-label="ひとことメモ（任意）"
-        placeholder="ひとことメモ（任意。例: 白犬隊@2募）"
+        placeholder="ひとことメモ（任意。例: 星墓プレイ中）"
         maxLength={50}
         value={value.note}
         onChange={(e) => onChange({ ...value, note: e.target.value })}
       />
-      <label className="flex min-h-10 items-center gap-2 text-sm text-gray-700">
-        <input
-          type="checkbox"
-          className="size-4 accent-primary"
-          checked={value.recruiting}
-          onChange={(e) => onChange({ ...value, recruiting: e.target.checked })}
-        />
-        📣 一緒に遊ぶ人を募集する
+      <label className="flex items-center gap-2 text-sm text-gray-700">
+        <span className="shrink-0">📣 一緒に遊ぶ人を</span>
+        <select
+          className="input text-sm"
+          value={value.recruitCount ?? ""}
+          onChange={(e) => onChange({ ...value, recruitCount: Number(e.target.value) || null })}
+        >
+          <option value="">募集しない</option>
+          {Array.from({ length: RECRUIT_MAX }, (_, i) => i + 1).map((n) => (
+            <option key={n} value={n}>
+              @{n} 募集
+            </option>
+          ))}
+        </select>
       </label>
     </div>
   );
 }
 
-const NO_DETAILS: SessionDetails = { note: "", recruiting: false };
+const NO_DETAILS: SessionDetails = { note: "", recruitCount: null };
 
 function StartSection({ status }: { status: GameStatus }) {
   const joined = status.sessions.some((s) => s.isJoined);
@@ -238,11 +247,11 @@ function SessionGroup({ session, isInside }: { session: GameSession; isInside: b
 
   return (
     <div className="py-4 last:pb-0">
-      {(session.recruiting || session.note) && (
+      {(session.recruitCount || session.note) && (
         <p className="mb-2 text-sm break-words text-gray-800">
-          {session.recruiting && (
+          {session.recruitCount && (
             <span className="mr-2 inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">
-              📣 募集中
+              📣 @{session.recruitCount} 募集中
             </span>
           )}
           {session.note}
@@ -316,7 +325,7 @@ function SessionGroup({ session, isInside }: { session: GameSession; isInside: b
               className="btn btn-secondary flex-1 whitespace-nowrap text-sm"
               onClick={() =>
                 setDraft(
-                  draft ? null : { note: session.note ?? "", recruiting: session.recruiting },
+                  draft ? null : { note: session.note ?? "", recruitCount: session.recruitCount },
                 )
               }
             >

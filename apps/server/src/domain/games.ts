@@ -1,4 +1,4 @@
-// 第２部室のゲーム状況（Switch など、部室の機器でみんなで遊ぶゲーム）
+// 第２部室のゲーム状況（Switch などの部室の機器や、スマホ・携帯機で遊ぶゲーム）
 //
 // - 参加は必ず本人が行う。参加できるのは第２部室に入室中の人だけとし、
 //   部室からの退室・移動・閉室と連動して抜ける（rooms.ts）ことで終了し忘れを防ぐ
@@ -26,6 +26,8 @@ import { getUserSummariesByIds, isAdminOrManager } from "./users.ts";
 export const GAME_ROOM_ID = 2;
 const NAME_MAX_LENGTH = 50;
 const NOTE_MAX_LENGTH = 50;
+/** 一度に募集できる人数 */
+export const RECRUIT_MAX = 10;
 /** 更新がないままこの時間が過ぎたら、まだ遊んでいるかを確認する */
 export const STALE_AFTER_MS = 3 * 60 * 60 * 1000;
 /** よく遊ぶゲームを上に並べるときに数える期間 */
@@ -137,7 +139,7 @@ export async function getGameStatus(
       startedAt: gameSessions.startedAt,
       lastActivityAt: gameSessions.lastActivityAt,
       note: gameSessions.note,
-      recruiting: gameSessions.recruiting,
+      recruitCount: gameSessions.recruitCount,
       userId: gameParticipants.userId,
       joinedAt: gameParticipants.joinedAt,
     })
@@ -167,7 +169,7 @@ export async function getGameStatus(
       startedAt: row.startedAt,
       lastActivityAt: row.lastActivityAt,
       note: row.note,
-      recruiting: row.recruiting,
+      recruitCount: row.recruitCount,
       participants: [],
       needsConfirmation: now.getTime() - row.lastActivityAt.getTime() >= STALE_AFTER_MS,
     };
@@ -349,13 +351,26 @@ function normalizeNote(note: string | null | undefined) {
   return normalized || null;
 }
 
+function assertRecruitCount(count: number | null) {
+  if (count !== null && !(Number.isInteger(count) && count >= 1 && count <= RECRUIT_MAX)) {
+    throw unprocessable(`募集する人数は1〜${RECRUIT_MAX}人で指定してください`);
+  }
+}
+
 /** ゲームを始める。始めた人が最初の参加者になり、別のゲームに参加中ならそちらからは抜ける */
 export async function startGame(
   db: Db,
-  args: { gameId: number; note?: string | null; recruiting?: boolean; actor: Actor; now: Date },
+  args: {
+    gameId: number;
+    note?: string | null;
+    recruitCount?: number | null;
+    actor: Actor;
+    now: Date;
+  },
 ) {
   const { actor, now } = args;
-  const details = { note: normalizeNote(args.note), recruiting: args.recruiting ?? false };
+  const details = { note: normalizeNote(args.note), recruitCount: args.recruitCount ?? null };
+  assertRecruitCount(details.recruitCount);
   return withGameLock(db, actor, async (ctx) => {
     assertInside(ctx);
     const { tx, user, room } = ctx;
@@ -377,7 +392,10 @@ export async function startGame(
   });
 }
 
-/** 本人がプレイ中のゲームに参加する。別のゲームに参加中ならそちらからは抜ける */
+/**
+ * 本人がプレイ中のゲームに参加する。別のゲームに参加中ならそちらからは抜ける。
+ * 募集中なら残りの人数を1人減らし、埋まったら募集を終える（募集の止め忘れを防ぐため）。
+ */
 export async function joinGame(db: Db, args: { sessionId: number; actor: Actor; now: Date }) {
   const { actor, now } = args;
   return withGameLock(db, actor, async (ctx) => {
@@ -389,7 +407,14 @@ export async function joinGame(db: Db, args: { sessionId: number; actor: Actor; 
     }
     const events = await leaveCurrent(ctx, now);
     await insertParticipants(tx, { sessionId: session.id, userIds: [user.id], now });
-    await touchSession(tx, session.id, now);
+    await tx
+      .update(gameSessions)
+      .set({
+        recruitCount: session.recruitCount === null ? null : session.recruitCount - 1 || null,
+        lastActivityAt: now,
+        updatedAt: now,
+      })
+      .where(eq(gameSessions.id, session.id));
     const count = (await activeParticipantIds(tx, session.id)).length;
     events.push({
       type: "game_joined",
@@ -425,22 +450,31 @@ export async function endGame(db: Db, args: { sessionId: number; actor: Actor; n
   });
 }
 
-/** メモと募集を変更する。募集を始めたときだけ通知する */
+/** メモと募集を変更する。募集を始めたとき・人数を増やしたときだけ通知する */
 export async function updateSessionDetails(
   db: Db,
-  args: { sessionId: number; note: string | null; recruiting: boolean; actor: Actor; now: Date },
+  args: {
+    sessionId: number;
+    note: string | null;
+    recruitCount: number | null;
+    /** 人数が増えていなくても通知する */
+    announce?: boolean;
+    actor: Actor;
+    now: Date;
+  },
 ) {
-  const { actor, now, recruiting } = args;
+  const { actor, now, recruitCount } = args;
+  assertRecruitCount(recruitCount);
   const note = normalizeNote(args.note);
   return withGameLock(db, actor, async ({ tx, room }) => {
     const session = await findActiveSession(tx, args.sessionId);
     const count = (await assertCanManage(tx, actor, session)).length;
     await tx
       .update(gameSessions)
-      .set({ note, recruiting, lastActivityAt: now, updatedAt: now })
+      .set({ note, recruitCount, lastActivityAt: now, updatedAt: now })
       .where(eq(gameSessions.id, session.id));
     const events: Array<GameEvent> =
-      recruiting && !session.recruiting
+      recruitCount !== null && (args.announce || recruitCount > (session.recruitCount ?? 0))
         ? [
             {
               type: "game_recruiting",
@@ -448,12 +482,30 @@ export async function updateSessionDetails(
               sessionId: session.id,
               game: session.game,
               note,
+              recruitCount,
               count,
             },
           ]
         : [];
-    return { events };
+    return { game: session.game, events };
   });
+}
+
+/** 一緒に遊ぶ人を募集する。そのゲームに参加中ならそのまま募集し、まだなら新しく始める */
+export async function recruitPlayers(
+  db: Db,
+  args: { gameId: number; note: string | null; recruitCount: number; actor: Actor; now: Date },
+) {
+  const { gameId, note, ...rest } = args;
+  const current = await activeSessionOfUser(db, args.actor.id);
+  return current?.game.id === gameId
+    ? updateSessionDetails(db, {
+        ...rest,
+        sessionId: current.id,
+        note: note ?? current.note,
+        announce: true,
+      })
+    : startGame(db, args);
 }
 
 /**

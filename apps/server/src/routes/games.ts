@@ -15,7 +15,10 @@ const HISTORY_PAGE_SIZE = 20;
 const id = z.coerce.number().int().positive();
 const sessionParam = z.object({ sessionId: id });
 const gameBody = z.object({ gameId: z.number().int().positive() });
-const details = { note: z.string().max(200).nullable(), recruiting: z.boolean() };
+const details = {
+  note: z.string().max(200).nullable(),
+  recruitCount: z.number().int().min(1).max(games.RECRUIT_MAX).nullable(),
+};
 const startBody = gameBody.extend(z.object(details).partial().shape);
 
 /** 操作した人と日時 */
@@ -46,7 +49,7 @@ export const gameRoutes = new Hono<AppEnv>()
           startedAt: s.startedAt,
           lastActivityAt: s.lastActivityAt,
           note: s.note,
-          recruiting: s.recruiting,
+          recruitCount: s.recruitCount,
           needsConfirmation: s.needsConfirmation,
           participants: s.participants.map((p) => ({
             user: publicUser(p.user),

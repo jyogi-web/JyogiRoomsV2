@@ -94,7 +94,7 @@ export function DashboardPage() {
                   {s.note && <span className="block truncate text-xs text-gray-500">{s.note}</span>}
                 </span>
                 <span className="shrink-0 text-sm text-gray-600">
-                  {s.recruiting && "📣 募集中・"}
+                  {s.recruitCount && `📣 @${s.recruitCount} 募集中・`}
                   {s.participants.length}人
                 </span>
               </Link>

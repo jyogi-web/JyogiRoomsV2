@@ -229,7 +229,7 @@ describe("実行用ロールでアプリの処理を実行できる", () => {
     await games.updateSessionDetails(app.db, {
       sessionId,
       note: "メモ",
-      recruiting: true,
+      recruitCount: 2,
       actor: a,
       now,
     });

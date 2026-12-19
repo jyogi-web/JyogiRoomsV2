@@ -17,7 +17,8 @@ export interface GameRef {
 /** ゲームに付ける任意の情報 */
 export interface SessionDetails {
   note: string | null;
-  recruiting: boolean;
+  /** あと何人募集しているか。募集していなければ null */
+  recruitCount: number | null;
 }
 
 interface GameEventBase {
@@ -29,8 +30,13 @@ interface GameEventBase {
 /** 通知などに使う、ゲームの操作の結果として起きた出来事 */
 export type GameEvent =
   | (GameEventBase & SessionDetails & { type: "game_started"; participants: Array<UserSummary> })
-  /** 途中から募集を始めた */
-  | (GameEventBase & { type: "game_recruiting"; note: string | null; count: number })
+  /** プレイ中のゲームで募集を始めた（人数を増やした場合も含む） */
+  | (GameEventBase & {
+      type: "game_recruiting";
+      note: string | null;
+      recruitCount: number;
+      count: number;
+    })
   | (GameEventBase & { type: "game_joined"; user: UserSummary; count: number })
   | (GameEventBase & { type: "game_left"; user: UserSummary; count: number })
   | (GameEventBase & {
@@ -63,7 +69,7 @@ const sessionColumns = {
   startedAt: gameSessions.startedAt,
   lastActivityAt: gameSessions.lastActivityAt,
   note: gameSessions.note,
-  recruiting: gameSessions.recruiting,
+  recruitCount: gameSessions.recruitCount,
 };
 
 /** プレイ中のゲーム（開始順） */

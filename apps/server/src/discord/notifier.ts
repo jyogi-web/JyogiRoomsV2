@@ -225,7 +225,7 @@ export function buildMessages(
           body: {
             ...embed(
               "📣 参加者募集",
-              `${event.room.name}で **${event.game.name}** を一緒に遊ぶ人を募集中です！（現在${event.count}人）${noteLine(event.note)}\n${GAMES_LINK}`,
+              `${event.room.name}で **${event.game.name}** を一緒に遊ぶ人を **@${event.recruitCount}** 募集中です！（現在${event.count}人）${noteLine(event.note)}\n${GAMES_LINK}`,
               COLORS.green,
               now,
             ),
@@ -237,7 +237,7 @@ export function buildMessages(
     case "game_changed": {
       const details =
         event.type === "game_started"
-          ? `${noteLine(event.note)}${event.recruiting ? "\n📣 参加者募集中" : ""}`
+          ? `${noteLine(event.note)}${event.recruitCount ? `\n📣 **@${event.recruitCount}** 募集中` : ""}`
           : "";
       const [title, summary] =
         event.type === "game_started"

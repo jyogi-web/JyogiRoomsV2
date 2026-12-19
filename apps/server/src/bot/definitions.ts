@@ -1,6 +1,7 @@
 // スラッシュコマンドの定義（Discord に登録する内容）
 // 変更したら `pnpm bot:register` で Discord に登録する（本番は main への Push 時に CI が登録する）
 // https://discord.com/developers/docs/interactions/application-commands
+import { RECRUIT_MAX } from "../domain/games.ts";
 import { OptionType } from "./types.ts";
 
 const PUBLIC_OPTION = {
@@ -24,6 +25,22 @@ const ROOM_CHOICES = [
   { name: "2", value: "2" },
   { name: "3", value: "3" },
 ];
+
+const GAME_OPTION = {
+  name: "game",
+  description: "遊ぶゲーム（候補から選択。ない場合はWebアプリで追加）",
+  type: OptionType.INTEGER,
+  required: true,
+  autocomplete: true,
+};
+
+const GAME_MEMO_OPTION = {
+  name: "memo",
+  description: "ひとことメモ（例: 星墓プレイ中、白犬隊）",
+  type: OptionType.STRING,
+  required: false,
+  max_length: 50,
+};
 
 interface OptionDefinition {
   name: string;
@@ -215,27 +232,25 @@ export const commandDefinitions: Array<CommandDefinition> = [
         name: "start",
         description: "ゲームを始めます（第２部室に入室中の人のみ）",
         type: OptionType.SUB_COMMAND,
+        options: [GAME_OPTION, GAME_MEMO_OPTION],
+      },
+      {
+        name: "bosyu",
+        description: "一緒に遊ぶ人を募集します（第２部室に入室中の人のみ）",
+        type: OptionType.SUB_COMMAND,
         options: [
+          GAME_OPTION,
           {
-            name: "game",
-            description: "遊ぶゲーム（候補から選択。ない場合はWebアプリで追加）",
+            name: "ninzu",
+            description: "あと何人募集するか",
             type: OptionType.INTEGER,
             required: true,
-            autocomplete: true,
+            choices: Array.from({ length: RECRUIT_MAX }, (_, i) => ({
+              name: `@${i + 1}募集`,
+              value: i + 1,
+            })),
           },
-          {
-            name: "memo",
-            description: "ひとことメモ（例: 星墓プレイ中、白犬隊@2募）",
-            type: OptionType.STRING,
-            required: false,
-            max_length: 50,
-          },
-          {
-            name: "recruit",
-            description: "一緒に遊ぶ人を募集する",
-            type: OptionType.BOOLEAN,
-            required: false,
-          },
+          GAME_MEMO_OPTION,
         ],
       },
       {

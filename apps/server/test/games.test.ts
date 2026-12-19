@@ -256,50 +256,80 @@ describe("メモと募集", () => {
     const [a, b] = [await player(), await player()];
     const { events } = await games.startGame(db, {
       gameId: smash.id,
-      note: "  白犬隊@2募\n ",
-      recruiting: true,
+      note: "  白犬隊\n ",
+      recruitCount: 2,
       actor: a,
       now,
     });
     await start(b, momotetsu.id);
     expect((await games.getGameStatus(db, now)).sessions).toMatchObject([
-      { note: "白犬隊@2募", recruiting: true },
-      { note: null, recruiting: false },
+      { note: "白犬隊", recruitCount: 2 },
+      { note: null, recruitCount: null },
     ]);
-    expect(texts(events)[0]).toContain("📝 白犬隊@2募");
-    expect(texts(events)[0]).toContain("募集中");
+    expect(texts(events)[0]).toContain("📝 白犬隊");
+    expect(texts(events)[0]).toContain("**@2** 募集中");
   });
 
-  test("途中で変更でき、募集を始めたときだけ参加ボタン付きで通知する", async () => {
+  test("途中で変更でき、募集を始めたとき・増やしたときだけ参加ボタン付きで通知する", async () => {
     const a = await player();
     const { sessionId } = await start(a);
-    const update = (note: string | null, recruiting: boolean) =>
-      games.updateSessionDetails(db, { sessionId, note, recruiting, actor: a, now });
+    const update = (note: string | null, recruitCount: number | null) =>
+      games.updateSessionDetails(db, { sessionId, note, recruitCount, actor: a, now });
 
-    expect((await update("練習中", false)).events).toEqual([]);
-    const [message] = texts((await update("あと2人", true)).events);
-    expect(message).toContain("あと2人");
+    expect((await update("練習中", null)).events).toEqual([]);
+    const [message] = texts((await update("練習中", 2)).events);
+    expect(message).toContain("**@2** 募集中");
     expect(message).toContain(`game-join:${sessionId}`);
-    expect((await update("あと1人", true)).events).toEqual([]);
-    expect((await update("", false)).events).toEqual([]);
+    expect((await update("練習中", 1)).events).toEqual([]);
+    expect((await update("練習中", 3)).events).toHaveLength(1);
+    expect((await update("", null)).events).toEqual([]);
     expect((await games.getGameStatus(db, now)).sessions).toMatchObject([
-      { note: null, recruiting: false },
+      { note: null, recruitCount: null },
     ]);
-    await expect(update("あ".repeat(51), false)).rejects.toThrow("50文字以内");
+    await expect(update("あ".repeat(51), null)).rejects.toThrow("50文字以内");
+    await expect(update(null, 11)).rejects.toThrow("1〜10人");
   });
 
   test("無関係な部員は変更できず、別のゲームに変えると引き継がない", async () => {
     const [a, other] = [await player(), await player()];
     const { sessionId } = await start(a);
-    const details = { sessionId, note: "募集", recruiting: true, now };
+    const details = { sessionId, note: "募集", recruitCount: 1, now };
     await expect(
       games.updateSessionDetails(db, { ...details, actor: other }),
     ).rejects.toMatchObject({ status: 403 });
     await games.updateSessionDetails(db, { ...details, actor: a });
     await games.changeGame(db, { sessionId, gameId: momotetsu.id, actor: a, now });
     expect((await games.getGameStatus(db, now)).sessions).toMatchObject([
-      { game: { name: "桃太郎電鉄" }, note: null, recruiting: false },
+      { game: { name: "桃太郎電鉄" }, note: null, recruitCount: null },
     ]);
+  });
+
+  test("参加のたびに募集人数が減り、埋まったら募集が終わる", async () => {
+    const [a, ...others] = [await player(), await player(), await player(), await player()];
+    const counts = async () =>
+      (await games.getGameStatus(db, now)).sessions.map((s) => s.recruitCount);
+    const recruit = { gameId: smash.id, note: null, recruitCount: 2, actor: a, now };
+    await games.recruitPlayers(db, recruit);
+    const [session] = (await games.getGameStatus(db, now)).sessions;
+    // 同時に参加しても数え間違えない
+    await Promise.all(others.slice(0, 2).map((u) => join(u, session!.id)));
+    expect(await counts()).toEqual([null]);
+    await join(others[2]!, session!.id);
+    expect(await counts()).toEqual([null]);
+  });
+
+  test("募集のコマンドは、まだなら開始し、参加中なら同じ記録のまま募集して通知する", async () => {
+    const a = await player();
+    const recruit = (gameId: number, note: string | null, recruitCount: number) =>
+      games.recruitPlayers(db, { gameId, note, recruitCount, actor: a, now });
+    const started = await recruit(smash.id, "白犬隊", 2);
+    expect(started.events.map((e) => e.type)).toEqual(["game_started"]);
+    // 人数が同じでも、募集し直したら通知する。メモを省略したら元のメモを残す
+    const again = await recruit(smash.id, null, 2);
+    expect(again.events).toMatchObject([
+      { type: "game_recruiting", note: "白犬隊", recruitCount: 2 },
+    ]);
+    expect(await playing()).toEqual([["スマブラSP", [a.id]]]);
   });
 });
 

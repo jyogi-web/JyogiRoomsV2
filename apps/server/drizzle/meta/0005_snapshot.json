@@ -1,5 +1,5 @@
 {
-  "id": "43cffb5e-a577-4b47-ad83-e82d6fdf7f76",
+  "id": "13fafceb-1570-42b2-a27a-778a2dfc0176",
   "prevId": "f70b27b5-a045-4a5f-9166-80ca2c89246d",
   "version": "7",
   "dialect": "postgresql",
@@ -381,12 +381,11 @@
           "primaryKey": false,
           "notNull": false
         },
-        "recruiting": {
-          "name": "recruiting",
-          "type": "boolean",
+        "recruit_count": {
+          "name": "recruit_count",
+          "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "notNull": false
         },
         "ended_at": {
           "name": "ended_at",

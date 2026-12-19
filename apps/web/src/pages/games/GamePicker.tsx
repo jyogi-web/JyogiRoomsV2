@@ -74,7 +74,7 @@ export function GamePicker({
                   「{input.trim()}」を追加して選ぶ
                 </button>
                 <p className="mt-2 text-xs text-gray-500">
-                  第２部室のSwitchなど、部室の機器で遊ぶゲームだけを追加してください（PCゲームは対象外です）。
+                  Switchなどの部室の機器や、スマホ・携帯機で遊ぶゲームを追加してください（PCゲームは対象外です）。
                 </p>
               </div>
             )}
