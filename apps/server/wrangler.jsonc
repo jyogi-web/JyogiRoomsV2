@@ -61,6 +61,8 @@
     "NOTIFY_ROOM_ID": "3",
     // 部室の Wi-Fi に接続中の部員による Web からの入室。有効にする前の準備は docs/operations.md を参照する
     "WIFI_ENTRY_ENABLED": "false",
+    // 入室を許可しないネットワーク（学内 Wi-Fi）のグローバル IP アドレス。カンマ区切り。有効にする前に設定する
+    "WIFI_ENTRY_BLOCKED_IPS": "",
   },
 
   "observability": { "enabled": true },

@@ -4,7 +4,7 @@ import type { D1Database } from "@cloudflare/workers-types/index.ts";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
-import { recordRoomNetwork, roomIdsOnNetwork } from "../domain/room-networks.ts";
+import { networkOf, recordRoomNetwork, roomIdsOnNetwork } from "../domain/room-networks.ts";
 import { enterRoom } from "../domain/rooms.ts";
 import type { AppEnv } from "../env.ts";
 import { badRequest, forbidden, notFound } from "../lib/errors.ts";
@@ -14,8 +14,16 @@ import { requireReaderKey } from "./reader.ts";
 
 const roomParam = z.object({ roomId: z.coerce.number().int().positive() });
 
-/** 接続元の IP アドレス。Cloudflare が設定するため、本番では利用者が偽ることはできない */
-const clientIp = (c: Context<AppEnv>) => c.req.header("CF-Connecting-IP");
+/**
+ * 接続元の IP アドレス。Cloudflare が設定するため、本番では利用者が偽ることはできない。
+ * 対象外のネットワーク（学内 Wi-Fi など）の場合は undefined を返す。報告と入室の両方で使うため、
+ * Raspberry Pi が誤って学内 Wi-Fi につながっても、学内全体から入室できる状態にはならない。
+ */
+function clientIp(c: Context<AppEnv>) {
+  const ip = c.req.header("CF-Connecting-IP");
+  const blocked = (c.env.WIFI_ENTRY_BLOCKED_IPS ?? "").split(",").map((s) => networkOf(s.trim()));
+  return ip && !blocked.includes(networkOf(ip)) ? ip : undefined;
+}
 
 function networkDb(c: Context<AppEnv>): D1Database {
   if (c.env.WIFI_ENTRY_ENABLED !== "true" || !c.env.VIEW_LOGS_DB) {
@@ -36,7 +44,7 @@ export const networkReportRoutes = new Hono<AppEnv>().post(
     const db = networkDb(c);
     const ip = clientIp(c);
     if (!ip) {
-      throw badRequest("接続元の IP アドレスを確認できません");
+      throw badRequest("接続元を確認できないか、対象外のネットワークです");
     }
     await recordRoomNetwork(db, { roomId: c.req.valid("param").roomId, ip, now: new Date() });
     return c.json({ ok: true });

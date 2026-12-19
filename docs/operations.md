@@ -27,6 +27,7 @@
 | `ANNOUNCE_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 予約・鍵・開閉室の通知と施錠アナウンスを送るチャンネル。設定済み |
 | `ENTRY_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 入退室とゲーム状況の通知を送るチャンネル。設定済み |
 | `WIFI_ENTRY_ENABLED` | `wrangler.jsonc` の `vars` | `true` にすると、部室の Wi-Fi に接続中の部員が Web から入室できる（6章「Wi-Fi による入室」）。既定は `false` |
+| `WIFI_ENTRY_BLOCKED_IPS` | `wrangler.jsonc` の `vars` | Wi-Fi による入室を許可しないグローバル IP アドレス（学内 Wi-Fi。カンマ区切り） |
 | `DISCORD_CLIENT_SECRET` | Worker のシークレット | OAuth2 のクライアントシークレット。設定済み |
 | `DISCORD_BOT_TOKEN` | Worker のシークレット | Bot トークン（通知の送信・サーバー所属の確認）。設定済み |
 | `DISCORD_PUBLIC_KEY` | Worker のシークレット | Interactions の署名検証用の公開鍵。設定済み |
@@ -458,7 +459,7 @@ API_KEY=<READER_API_KEY と同じ値>
 - 部員が使う部室の Wi-Fi ごとに、そこに接続した Raspberry Pi が1台あること。
   Wi-Fi が複数あっても、次の `ip=` の値が同じなら1台でよい
 - 部室の外と、グローバル IP アドレスが違うこと。ルーターを学内ネットワークにつなぐ場合、大学全体が同じアドレスになり、部室の外からも入室できてしまうことがある。
-  部室の Wi-Fi と、学内の別の Wi-Fi で `https://rooms.jyogi.net/cdn-cgi/trace` を開き、`ip=` の値が違うことを確認する
+  部室の Wi-Fi と、学内の別の Wi-Fi で `https://rooms.jyogi.net/cdn-cgi/trace` を開き、`ip=` の値が違うことを確認する。**同じ場合、この機能は使えない**
 - Wi-Fi は全部室で共通のため、どの部室にいるかは区別できない。入室する部室は本人が選ぶ（別の部室も選べてしまう）
 - スマートフォンがモバイル通信・VPN・iCloud プライベートリレーを使っていると、部室にいても入室できないことがある
 
@@ -470,7 +471,8 @@ API_KEY=<READER_API_KEY と同じ値>
    pnpm -C apps/server exec wrangler d1 migrations apply VIEW_LOGS_DB --remote --profile jyogi
    ```
 
-2. `wrangler.jsonc` の `WIFI_ENTRY_ENABLED` を `"true"` にしてデプロイする
+2. `wrangler.jsonc` の `WIFI_ENTRY_BLOCKED_IPS` に学内 Wi-Fi の `ip=` の値を設定し、`WIFI_ENTRY_ENABLED` を `"true"` にしてデプロイする。
+   学内 Wi-Fi の値が複数ある場合（場所や時間で変わる場合）は、カンマ区切りですべて設定する。Raspberry Pi が誤って学内 Wi-Fi につながっても、学内から入室できないようにするため
 3. Raspberry Pi の `crontab -e` に次の2行を追加する（第１〜第３部室の分をまとめて、IPv4 と IPv6 の両方で報告する。API キーは学生証リーダーの `.env` を使う）
 
    ```

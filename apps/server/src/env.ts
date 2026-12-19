@@ -31,6 +31,8 @@ export interface Env {
   ENTRY_CHANNEL_ID?: string;
   /** "true" のときだけ、部室の Wi-Fi に接続中の部員が Web から入室できる */
   WIFI_ENTRY_ENABLED?: string;
+  /** 上の対象にしないネットワークのグローバル IP アドレス（学内 Wi-Fi など。カンマ区切り） */
+  WIFI_ENTRY_BLOCKED_IPS?: string;
   /** 予約通知で鍵の所持者をメンションする部室（既定: 3） */
   NOTIFY_ROOM_ID?: string;
 

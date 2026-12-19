@@ -160,6 +160,24 @@ test("入室後に Wi-Fi が切れても退室にならず、Wi-Fi の外から�
   expect(await activeVisits(db)).toEqual([]);
 });
 
+test("学内 Wi-Fi からは、Raspberry Pi が誤ってつながっていても入室できない", async () => {
+  const user = await member();
+  const campus = "192.0.2.200";
+  const campusV6 = "2001:db8:5:6::1";
+  // 設定する前に学内 Wi-Fi から報告されていた場合も拒否する
+  await report(1, campus);
+  env = { ...env, WIFI_ENTRY_BLOCKED_IPS: `${campus}, ${campusV6}` };
+  expect((await report(1, campus)).status).toBe(400);
+  expect((await report(1, "2001:db8:5:6::99")).status).toBe(400);
+  expect(await user.roomIds(campus)).toEqual({ roomIds: [] });
+  expect((await user.enter(1, campus)).status).toBe(403);
+  expect(await activeVisits(db)).toEqual([]);
+
+  // 部室の Wi-Fi には影響しない
+  expect((await report(1, ROOM_IP)).status).toBe(200);
+  expect((await user.enter(1, ROOM_IP)).status).toBe(200);
+});
+
 test("ログインしていなければ入室できず、API キーが正しくなければ報告できない", async () => {
   await report(1, ROOM_IP);
   const anonymous = await request("POST", "/rooms/1/enter", {
