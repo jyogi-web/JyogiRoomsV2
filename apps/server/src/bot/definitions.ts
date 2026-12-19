@@ -30,6 +30,8 @@ interface OptionDefinition {
   description: string;
   type: number;
   required?: boolean;
+  /** 入力できる文字数（STRING のみ） */
+  max_length?: number;
   autocomplete?: boolean;
   choices?: Array<{ name: string; value: string | number }>;
   /** サブコマンドのオプション */
@@ -220,6 +222,19 @@ export const commandDefinitions: Array<CommandDefinition> = [
             type: OptionType.INTEGER,
             required: true,
             autocomplete: true,
+          },
+          {
+            name: "memo",
+            description: "ひとことメモ（例: 星墓プレイ中、白犬隊@2募）",
+            type: OptionType.STRING,
+            required: false,
+            max_length: 50,
+          },
+          {
+            name: "recruit",
+            description: "一緒に遊ぶ人を募集する",
+            type: OptionType.BOOLEAN,
+            required: false,
           },
         ],
       },

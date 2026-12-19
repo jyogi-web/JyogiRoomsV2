@@ -89,7 +89,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON app_updates TO jyogi_rooms_app;
 GRANT SELECT, INSERT ON games TO jyogi_rooms_app;
 GRANT UPDATE (hidden_at, updated_at) ON games TO jyogi_rooms_app;
 GRANT SELECT, INSERT ON game_sessions TO jyogi_rooms_app;
-GRANT UPDATE (last_activity_at, ended_at, ended_by_id, updated_at) ON game_sessions TO jyogi_rooms_app;
+GRANT UPDATE (last_activity_at, note, recruiting, ended_at, ended_by_id, updated_at) ON game_sessions TO jyogi_rooms_app;
 GRANT SELECT, INSERT ON game_participants TO jyogi_rooms_app;
 GRANT UPDATE (left_at, updated_at) ON game_participants TO jyogi_rooms_app;
 

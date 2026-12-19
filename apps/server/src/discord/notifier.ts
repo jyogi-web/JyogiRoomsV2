@@ -42,6 +42,8 @@ export const GAMES_LINK = "[Webアプリで見る](https://rooms.jyogi.net/games
 /** 「参加する」ボタンの custom_id の prefix（押されたときの処理は bot/commands/games.ts） */
 export const GAME_JOIN_PREFIX = "game-join";
 
+const noteLine = (note: string | null) => (note ? `\n📝 ${note}` : "");
+
 /** 押した本人がゲームに参加するボタン */
 export function joinButtons(items: Array<{ sessionId: number; label: string }>): Array<ActionRow> {
   return [
@@ -216,8 +218,27 @@ export function buildMessages(
       return messages;
     }
     // ゲームの通知は入退室と同じチャンネルに送る（予約・鍵などの大事なお知らせを流さないため）
+    case "game_recruiting":
+      return [
+        {
+          channel: "entry",
+          body: {
+            ...embed(
+              "📣 参加者募集",
+              `${event.room.name}で **${event.game.name}** を一緒に遊ぶ人を募集中です！（現在${event.count}人）${noteLine(event.note)}\n${GAMES_LINK}`,
+              COLORS.green,
+              now,
+            ),
+            components: joinButtons([{ sessionId: event.sessionId, label: "参加する" }]),
+          },
+        },
+      ];
     case "game_started":
     case "game_changed": {
+      const details =
+        event.type === "game_started"
+          ? `${noteLine(event.note)}${event.recruiting ? "\n📣 参加者募集中" : ""}`
+          : "";
       const [title, summary] =
         event.type === "game_started"
           ? ["🎮 ゲーム開始", `現在、${event.room.name}で **${event.game.name}** をプレイ中です！`]
@@ -228,7 +249,7 @@ export function buildMessages(
           body: {
             ...embed(
               title,
-              `${summary}\n👥 ${event.participants.map(mention).join(" ")}\n${GAMES_LINK}`,
+              `${summary}${details}\n👥 ${event.participants.map(mention).join(" ")}\n${GAMES_LINK}`,
               COLORS.blue,
               now,
             ),

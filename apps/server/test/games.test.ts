@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from "vite-plus/test";
 import { gameSessions } from "../src/db/schema.ts";
 import { buildMessages } from "../src/discord/notifier.ts";
 import { handleTouch } from "../src/domain/cards.ts";
+import type { GameEvent } from "../src/domain/game-sessions.ts";
 import * as games from "../src/domain/games.ts";
 import { closeRoom, enterRoom, exitRoom } from "../src/domain/rooms.ts";
 import type { Actor } from "../src/domain/users.ts";
@@ -244,6 +245,61 @@ describe("部室の退室・閉室との連動", () => {
     const joins = await Promise.allSettled([1, 2, 3].map(() => join(b, sessions[0]!.id)));
     expect(joins.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(await playing()).toEqual([["スマブラSP", [a.id, b.id]]]);
+  });
+});
+
+describe("メモと募集", () => {
+  const texts = (events: Array<GameEvent>) =>
+    events.flatMap((e) => buildMessages(e, { now })).map((m) => JSON.stringify(m.body));
+
+  test("開始時に付けられ、一覧と通知に表示される。付けなくても開始できる", async () => {
+    const [a, b] = [await player(), await player()];
+    const { events } = await games.startGame(db, {
+      gameId: smash.id,
+      note: "  白犬隊@2募\n ",
+      recruiting: true,
+      actor: a,
+      now,
+    });
+    await start(b, momotetsu.id);
+    expect((await games.getGameStatus(db, now)).sessions).toMatchObject([
+      { note: "白犬隊@2募", recruiting: true },
+      { note: null, recruiting: false },
+    ]);
+    expect(texts(events)[0]).toContain("📝 白犬隊@2募");
+    expect(texts(events)[0]).toContain("募集中");
+  });
+
+  test("途中で変更でき、募集を始めたときだけ参加ボタン付きで通知する", async () => {
+    const a = await player();
+    const { sessionId } = await start(a);
+    const update = (note: string | null, recruiting: boolean) =>
+      games.updateSessionDetails(db, { sessionId, note, recruiting, actor: a, now });
+
+    expect((await update("練習中", false)).events).toEqual([]);
+    const [message] = texts((await update("あと2人", true)).events);
+    expect(message).toContain("あと2人");
+    expect(message).toContain(`game-join:${sessionId}`);
+    expect((await update("あと1人", true)).events).toEqual([]);
+    expect((await update("", false)).events).toEqual([]);
+    expect((await games.getGameStatus(db, now)).sessions).toMatchObject([
+      { note: null, recruiting: false },
+    ]);
+    await expect(update("あ".repeat(51), false)).rejects.toThrow("50文字以内");
+  });
+
+  test("無関係な部員は変更できず、別のゲームに変えると引き継がない", async () => {
+    const [a, other] = [await player(), await player()];
+    const { sessionId } = await start(a);
+    const details = { sessionId, note: "募集", recruiting: true, now };
+    await expect(
+      games.updateSessionDetails(db, { ...details, actor: other }),
+    ).rejects.toMatchObject({ status: 403 });
+    await games.updateSessionDetails(db, { ...details, actor: a });
+    await games.changeGame(db, { sessionId, gameId: momotetsu.id, actor: a, now });
+    expect((await games.getGameStatus(db, now)).sessions).toMatchObject([
+      { game: { name: "桃太郎電鉄" }, note: null, recruiting: false },
+    ]);
   });
 });
 

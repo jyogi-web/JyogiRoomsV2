@@ -226,6 +226,13 @@ describe("実行用ロールでアプリの処理を実行できる", () => {
     const { sessionId } = await games.startGame(app.db, { gameId: game.id, actor: a, now });
     await games.joinGame(app.db, { sessionId, actor: b, now });
     await games.confirmPlaying(app.db, { sessionId, actor: a, now });
+    await games.updateSessionDetails(app.db, {
+      sessionId,
+      note: "メモ",
+      recruiting: true,
+      actor: a,
+      now,
+    });
     await games.leaveGame(app.db, { actor: b, now });
     const changed = await games.changeGame(app.db, {
       sessionId,

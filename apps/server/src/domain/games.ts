@@ -8,7 +8,7 @@ import type { Db } from "../db/client.ts";
 import { gameParticipants, games, gameSessions } from "../db/schema.ts";
 import { AppError, badRequest, forbidden, notFound, unprocessable } from "../lib/errors.ts";
 import { DAY_MS } from "../lib/time.ts";
-import type { ActiveSession, GameEvent, GameRef } from "./game-sessions.ts";
+import type { ActiveSession, GameEvent, GameRef, SessionDetails } from "./game-sessions.ts";
 import {
   activeParticipantIds,
   activeSessionOfUser,
@@ -25,6 +25,7 @@ import { getUserSummariesByIds, isAdminOrManager } from "./users.ts";
 /** ゲーム機のある部室（第２部室） */
 export const GAME_ROOM_ID = 2;
 const NAME_MAX_LENGTH = 50;
+const NOTE_MAX_LENGTH = 50;
 /** 更新がないままこの時間が過ぎたら、まだ遊んでいるかを確認する */
 export const STALE_AFTER_MS = 3 * 60 * 60 * 1000;
 /** よく遊ぶゲームを上に並べるときに数える期間 */
@@ -110,7 +111,7 @@ export async function setGameHidden(
 // 参照
 // ---------------------------------------------------------------------------
 
-export interface GameSessionStatus {
+export interface GameSessionStatus extends SessionDetails {
   id: number;
   game: GameRef;
   startedBy: UserSummary;
@@ -135,6 +136,8 @@ export async function getGameStatus(
       startedById: gameSessions.startedById,
       startedAt: gameSessions.startedAt,
       lastActivityAt: gameSessions.lastActivityAt,
+      note: gameSessions.note,
+      recruiting: gameSessions.recruiting,
       userId: gameParticipants.userId,
       joinedAt: gameParticipants.joinedAt,
     })
@@ -163,6 +166,8 @@ export async function getGameStatus(
       startedBy: usersById.get(row.startedById)!,
       startedAt: row.startedAt,
       lastActivityAt: row.lastActivityAt,
+      note: row.note,
+      recruiting: row.recruiting,
       participants: [],
       needsConfirmation: now.getTime() - row.lastActivityAt.getTime() >= STALE_AFTER_MS,
     };
@@ -296,7 +301,13 @@ async function insertParticipants(
 
 async function insertSession(
   tx: Db,
-  args: { gameId: number; startedById: number; participantIds: Array<number>; now: Date },
+  args: {
+    gameId: number;
+    startedById: number;
+    participantIds: Array<number>;
+    details?: SessionDetails;
+    now: Date;
+  },
 ) {
   const { now } = args;
   const [session] = await tx
@@ -307,6 +318,7 @@ async function insertSession(
       startedById: args.startedById,
       startedAt: now,
       lastActivityAt: now,
+      ...args.details,
       createdAt: now,
       updatedAt: now,
     })
@@ -328,9 +340,22 @@ async function leaveCurrent({ tx, user, room }: GameTx, now: Date): Promise<Arra
   return current ? [await leaveSessionLocked(tx, { session: current, room, user, now })] : [];
 }
 
+/** メモの前後の空白と改行を整える。空なら null */
+function normalizeNote(note: string | null | undefined) {
+  const normalized = (note ?? "").trim().replace(/\s+/g, " ");
+  if (Array.from(normalized).length > NOTE_MAX_LENGTH) {
+    throw unprocessable(`メモは${NOTE_MAX_LENGTH}文字以内で入力してください`);
+  }
+  return normalized || null;
+}
+
 /** ゲームを始める。始めた人が最初の参加者になり、別のゲームに参加中ならそちらからは抜ける */
-export async function startGame(db: Db, args: { gameId: number; actor: Actor; now: Date }) {
+export async function startGame(
+  db: Db,
+  args: { gameId: number; note?: string | null; recruiting?: boolean; actor: Actor; now: Date },
+) {
   const { actor, now } = args;
+  const details = { note: normalizeNote(args.note), recruiting: args.recruiting ?? false };
   return withGameLock(db, actor, async (ctx) => {
     assertInside(ctx);
     const { tx, user, room } = ctx;
@@ -344,9 +369,10 @@ export async function startGame(db: Db, args: { gameId: number; actor: Actor; no
       gameId: game.id,
       startedById: user.id,
       participantIds: [user.id],
+      details,
       now,
     });
-    events.push({ type: "game_started", room, sessionId, game, participants: [user] });
+    events.push({ type: "game_started", room, sessionId, game, participants: [user], ...details });
     return { sessionId, game, events };
   });
 }
@@ -399,8 +425,40 @@ export async function endGame(db: Db, args: { sessionId: number; actor: Actor; n
   });
 }
 
+/** メモと募集を変更する。募集を始めたときだけ通知する */
+export async function updateSessionDetails(
+  db: Db,
+  args: { sessionId: number; note: string | null; recruiting: boolean; actor: Actor; now: Date },
+) {
+  const { actor, now, recruiting } = args;
+  const note = normalizeNote(args.note);
+  return withGameLock(db, actor, async ({ tx, room }) => {
+    const session = await findActiveSession(tx, args.sessionId);
+    const count = (await assertCanManage(tx, actor, session)).length;
+    await tx
+      .update(gameSessions)
+      .set({ note, recruiting, lastActivityAt: now, updatedAt: now })
+      .where(eq(gameSessions.id, session.id));
+    const events: Array<GameEvent> =
+      recruiting && !session.recruiting
+        ? [
+            {
+              type: "game_recruiting",
+              room,
+              sessionId: session.id,
+              game: session.game,
+              note,
+              count,
+            },
+          ]
+        : [];
+    return { events };
+  });
+}
+
 /**
  * 遊ぶゲームを変える。参加者はそのまま引き継ぐ。
+ * メモと募集は前のゲームについてのものなので引き継がない。
  * 何をどれだけ遊んだかを履歴に正しく残すため、前の記録を終了して新しい記録を始める。
  */
 export async function changeGame(

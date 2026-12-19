@@ -15,6 +15,8 @@ const HISTORY_PAGE_SIZE = 20;
 const id = z.coerce.number().int().positive();
 const sessionParam = z.object({ sessionId: id });
 const gameBody = z.object({ gameId: z.number().int().positive() });
+const details = { note: z.string().max(200).nullable(), recruiting: z.boolean() };
+const startBody = gameBody.extend(z.object(details).partial().shape);
 
 /** 操作した人と日時 */
 const operation = (c: Context<AppEnv>) => ({ actor: c.get("user"), now: new Date() });
@@ -43,6 +45,8 @@ export const gameRoutes = new Hono<AppEnv>()
           startedBy: publicUser(s.startedBy),
           startedAt: s.startedAt,
           lastActivityAt: s.lastActivityAt,
+          note: s.note,
+          recruiting: s.recruiting,
           needsConfirmation: s.needsConfirmation,
           participants: s.participants.map((p) => ({
             user: publicUser(p.user),
@@ -81,10 +85,23 @@ export const gameRoutes = new Hono<AppEnv>()
   )
 
   // ---------------------------------------------------------------- 開始・参加・退出・終了
-  .post("/sessions", validate("json", gameBody), async (c) => {
-    const { gameId } = c.req.valid("json");
-    return respond(c, await games.startGame(c.get("db"), { gameId, ...operation(c) }));
+  .post("/sessions", validate("json", startBody), async (c) => {
+    const body = c.req.valid("json");
+    return respond(c, await games.startGame(c.get("db"), { ...body, ...operation(c) }));
   })
+  .patch(
+    "/sessions/:sessionId",
+    validate("param", sessionParam),
+    validate("json", z.object(details)),
+    async (c) => {
+      const { sessionId } = c.req.valid("param");
+      const body = c.req.valid("json");
+      return respond(
+        c,
+        await games.updateSessionDetails(c.get("db"), { sessionId, ...body, ...operation(c) }),
+      );
+    },
+  )
   .post("/sessions/:sessionId/join", validate("param", sessionParam), async (c) => {
     const { sessionId } = c.req.valid("param");
     return respond(c, await games.joinGame(c.get("db"), { sessionId, ...operation(c) }));

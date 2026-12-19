@@ -17,7 +17,9 @@ import { findActor, notify, replyOnAppError } from "../account.ts";
 import {
   formatTime,
   getFocusedValue,
+  getBoolean,
   getInteger,
+  getString,
   getSubcommand,
   reply,
   replyEmbed,
@@ -36,8 +38,13 @@ async function showNow(ctx: CommandContext): Promise<MessageData> {
     return replyEmbed(title, `プレイ中のゲームはありません\n${GAMES_LINK}`, undefined, ctx.now);
   }
   let description = "";
-  for (const s of sessions) {
-    let section = `### ${s.game.name}\n${formatTime(s.startedAt)}〜　**${s.participants.length}人**\n`;
+  // 同じゲームをしているグループは、1つの見出しにまとめる
+  const firstIndex = (gameId: number) => sessions.findIndex((s) => s.game.id === gameId);
+  const grouped = sessions.toSorted((a, b) => firstIndex(a.game.id) - firstIndex(b.game.id));
+  for (const [i, s] of grouped.entries()) {
+    let section = grouped[i - 1]?.game.id === s.game.id ? "" : `### ${s.game.name}\n`;
+    section += `${formatTime(s.startedAt)}〜　**${s.participants.length}人**${s.recruiting ? "　📣 募集中" : ""}\n`;
+    section += s.note ? `📝 ${s.note}\n` : "";
     section += `${s.participants.map((p) => `・${p.user.displayName}`).join("\n")}\n`;
     if (s.needsConfirmation) {
       section += "⏰ 長時間更新がありません。終わっていたら終了してください\n";
@@ -51,10 +58,14 @@ async function showNow(ctx: CommandContext): Promise<MessageData> {
   return {
     ...replyEmbed(title, description + GAMES_LINK, undefined, ctx.now),
     components: joinButtons(
-      sessions.slice(0, MAX_BUTTONS).map((s) => ({
-        sessionId: s.id,
-        label: `${s.game.name}に参加`.slice(0, MAX_LABEL_LENGTH),
-      })),
+      // ボタンの数に上限があるため、募集中のゲームを優先する
+      sessions
+        .toSorted((a, b) => Number(b.recruiting) - Number(a.recruiting))
+        .slice(0, MAX_BUTTONS)
+        .map((s) => ({
+          sessionId: s.id,
+          label: `${s.game.name}に参加`.slice(0, MAX_LABEL_LENGTH),
+        })),
     ),
   };
 }
@@ -82,10 +93,16 @@ async function start(ctx: CommandContext) {
   if (gameId === null) {
     return reply("ゲームを候補から選んでください。");
   }
-  return operate(ctx, (db, user) => startGame(db, { gameId, actor: user, now: ctx.now }), {
-    success: (game) => `「${game.name}」を開始しました。`,
-    failure: "ゲームを開始できませんでした。",
-  });
+  const note = getString(ctx.interaction, "memo");
+  const recruiting = getBoolean(ctx.interaction, "recruit") ?? false;
+  return operate(
+    ctx,
+    (db, user) => startGame(db, { gameId, note, recruiting, actor: user, now: ctx.now }),
+    {
+      success: (game) => `「${game.name}」を開始しました。`,
+      failure: "ゲームを開始できませんでした。",
+    },
+  );
 }
 
 async function leave(ctx: CommandContext) {

@@ -38,8 +38,12 @@ export function GamesPage() {
               </div>
             ) : (
               <div className="space-y-4">
-                {data.sessions.map((session) => (
-                  <SessionCard key={session.id} session={session} isInside={data.isInside} />
+                {groupByGame(data.sessions).map((sessions) => (
+                  <GameCard
+                    key={sessions[0].game.id}
+                    sessions={sessions}
+                    isInside={data.isInside}
+                  />
                 ))}
               </div>
             )}
@@ -53,15 +57,89 @@ export function GamesPage() {
   );
 }
 
+/** 同じゲームのグループをまとめる（先に始まったゲームが上） */
+function groupByGame(sessions: Array<GameSession>) {
+  const groups = new Map<number, Array<GameSession>>();
+  for (const session of sessions) {
+    groups.set(session.game.id, [...(groups.get(session.game.id) ?? []), session]);
+  }
+  return [...groups.values()];
+}
+
+/** 1つのゲームと、それをプレイ中のグループ */
+function GameCard({ sessions, isInside }: { sessions: Array<GameSession>; isInside: boolean }) {
+  const count = sessions.reduce((sum, s) => sum + s.participants.length, 0);
+  return (
+    <section className="card p-5">
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="min-w-0 text-lg font-bold break-words text-gray-800">
+          {sessions[0].game.name}
+        </h2>
+        <span className="shrink-0 rounded-full bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-700">
+          {count}人でプレイ中
+        </span>
+      </div>
+      <div className="divide-y divide-gray-200">
+        {sessions.map((session) => (
+          <SessionGroup key={session.id} session={session} isInside={isInside} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+interface SessionDetails {
+  note: string;
+  recruiting: boolean;
+}
+
+/** メモと募集の入力欄（どちらも任意） */
+function DetailsFields({
+  value,
+  onChange,
+}: {
+  value: SessionDetails;
+  onChange: (value: SessionDetails) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <input
+        type="text"
+        className="input text-sm"
+        aria-label="ひとことメモ（任意）"
+        placeholder="ひとことメモ（任意。例: 白犬隊@2募）"
+        maxLength={50}
+        value={value.note}
+        onChange={(e) => onChange({ ...value, note: e.target.value })}
+      />
+      <label className="flex min-h-10 items-center gap-2 text-sm text-gray-700">
+        <input
+          type="checkbox"
+          className="size-4 accent-primary"
+          checked={value.recruiting}
+          onChange={(e) => onChange({ ...value, recruiting: e.target.checked })}
+        />
+        📣 一緒に遊ぶ人を募集する
+      </label>
+    </div>
+  );
+}
+
+const NO_DETAILS: SessionDetails = { note: "", recruiting: false };
+
 function StartSection({ status }: { status: GameStatus }) {
   const joined = status.sessions.some((s) => s.isJoined);
   const [opened, setOpened] = useState(false);
+  const [details, setDetails] = useState(NO_DETAILS);
   const start = useApiMutation({
     mutationFn: (game: GameTitle) =>
-      call(api.api.games.sessions.$post({ json: { gameId: game.id } })),
+      call(api.api.games.sessions.$post({ json: { gameId: game.id, ...details } })),
     successMessage: (_, game) => `「${game.name}」を開始しました`,
     invalidate,
-    onSuccess: () => setOpened(false),
+    onSuccess: () => {
+      setOpened(false);
+      setDetails(NO_DETAILS);
+    },
   });
 
   if (!status.isInside) {
@@ -90,6 +168,9 @@ function StartSection({ status }: { status: GameStatus }) {
           ? "始めると、今のゲームからは自動で抜けます。"
           : "選ぶとすぐに開始します。一緒に遊ぶ人は、各自のスマートフォンから参加してください。"}
       </p>
+      <div className="mb-3">
+        <DetailsFields value={details} onChange={setDetails} />
+      </div>
       <GamePicker
         busy={start.isPending}
         onSelect={(game) => {
@@ -108,8 +189,10 @@ function StartSection({ status }: { status: GameStatus }) {
   );
 }
 
-function SessionCard({ session, isInside }: { session: GameSession; isInside: boolean }) {
+function SessionGroup({ session, isInside }: { session: GameSession; isInside: boolean }) {
   const [changing, setChanging] = useState(false);
+  /** 編集中のメモと募集。null なら編集していない */
+  const [draft, setDraft] = useState<SessionDetails | null>(null);
   const param = { sessionId: String(session.id) };
   const name = session.game.name;
 
@@ -134,6 +217,13 @@ function SessionCard({ session, isInside }: { session: GameSession; isInside: bo
     successMessage: (_, game) => `「${game.name}」に変更しました`,
     invalidate,
   });
+  const update = useApiMutation({
+    mutationFn: (json: SessionDetails) =>
+      call(api.api.games.sessions[":sessionId"].$patch({ param, json })),
+    successMessage: "メモと募集を更新しました",
+    invalidate,
+    onSuccess: () => setDraft(null),
+  });
   const confirmPlaying = useApiMutation({
     mutationFn: () => call(api.api.games.sessions[":sessionId"].confirm.$post({ param })),
     invalidate,
@@ -143,17 +233,22 @@ function SessionCard({ session, isInside }: { session: GameSession; isInside: bo
     leave.isPending ||
     end.isPending ||
     change.isPending ||
+    update.isPending ||
     confirmPlaying.isPending;
 
   return (
-    <section className="card p-5">
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="min-w-0 text-lg font-bold break-words text-gray-800">{name}</h2>
-        <span className="shrink-0 rounded-full bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-700">
-          {session.participants.length}人でプレイ中
-        </span>
-      </div>
-      <p className="mt-1 text-xs text-gray-500">
+    <div className="py-4 last:pb-0">
+      {(session.recruiting || session.note) && (
+        <p className="mb-2 text-sm break-words text-gray-800">
+          {session.recruiting && (
+            <span className="mr-2 inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">
+              📣 募集中
+            </span>
+          )}
+          {session.note}
+        </p>
+      )}
+      <p className="text-xs text-gray-500">
         {formatTime(session.startedAt)} 開始（{elapsedSince(session.startedAt)}）・最終更新{" "}
         {formatTime(session.lastActivityAt)}
       </p>
@@ -199,7 +294,7 @@ function SessionCard({ session, isInside }: { session: GameSession; isInside: bo
           <button
             type="button"
             disabled={busy}
-            className="btn flex-1 bg-orange-500 text-sm text-white hover:bg-orange-600"
+            className="btn flex-1 whitespace-nowrap bg-orange-500 text-sm text-white hover:bg-orange-600"
             onClick={() => leave.mutate()}
           >
             抜ける
@@ -210,7 +305,7 @@ function SessionCard({ session, isInside }: { session: GameSession; isInside: bo
             <button
               type="button"
               disabled={busy}
-              className="btn btn-secondary flex-1 text-sm"
+              className="btn btn-secondary flex-1 whitespace-nowrap text-sm"
               onClick={() => setChanging((v) => !v)}
             >
               {changing ? "変更をやめる" : "ゲームを変更"}
@@ -218,7 +313,19 @@ function SessionCard({ session, isInside }: { session: GameSession; isInside: bo
             <button
               type="button"
               disabled={busy}
-              className="btn flex-1 bg-red-500 text-sm text-white hover:bg-red-600"
+              className="btn btn-secondary flex-1 whitespace-nowrap text-sm"
+              onClick={() =>
+                setDraft(
+                  draft ? null : { note: session.note ?? "", recruiting: session.recruiting },
+                )
+              }
+            >
+              {draft ? "編集をやめる" : "メモ・募集"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="btn flex-1 whitespace-nowrap bg-red-500 text-sm text-white hover:bg-red-600"
               onClick={() => {
                 if (window.confirm(`「${name}」を終了しますか？\n参加者全員のプレイが終了します。`))
                   end.mutate();
@@ -230,12 +337,27 @@ function SessionCard({ session, isInside }: { session: GameSession; isInside: bo
         )}
       </div>
 
+      {draft && (
+        <form
+          className="mt-4 border-t border-gray-100 pt-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            update.mutate(draft);
+          }}
+        >
+          <DetailsFields value={draft} onChange={setDraft} />
+          <button type="submit" disabled={busy} className="btn btn-primary mt-2 w-full text-sm">
+            保存する
+          </button>
+        </form>
+      )}
+
       {changing && (
         <div className="mt-4 border-t border-gray-100 pt-4">
           <p className="mb-3 text-xs text-gray-500">参加者はそのままで、遊ぶゲームを変更します。</p>
           <GamePicker busy={busy} onSelect={(game) => change.mutate(game)} />
         </div>
       )}
-    </section>
+    </div>
   );
 }

@@ -441,6 +441,10 @@ export const gameSessions = pgTable(
     startedAt: datetime("started_at").notNull(),
     /** 開始・参加・退出・継続の確認があった最後の日時（終了し忘れの確認に使う） */
     lastActivityAt: datetime("last_activity_at").notNull(),
+    /** ひとことメモ（進み具合や募集の条件など） */
+    note: varchar("note"),
+    /** 一緒に遊ぶ人を募集しているか */
+    recruiting: boolean("recruiting").notNull().default(false),
     endedAt: datetime("ended_at"),
     /** 終了操作（閉室を含む）をした人。参加者がいなくなって自動で終了した場合は NULL */
     endedById: ref("ended_by_id"),

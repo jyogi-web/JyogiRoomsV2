@@ -89,8 +89,14 @@ export function DashboardPage() {
           <div className="grid max-w-lg gap-2">
             {data.sessions.map((s) => (
               <Link key={s.id} to="/games" className="card flex items-center justify-between gap-3">
-                <span className="min-w-0 truncate font-bold text-gray-800">{s.game.name}</span>
-                <span className="shrink-0 text-sm text-gray-600">{s.participants.length}人</span>
+                <span className="min-w-0">
+                  <span className="block truncate font-bold text-gray-800">{s.game.name}</span>
+                  {s.note && <span className="block truncate text-xs text-gray-500">{s.note}</span>}
+                </span>
+                <span className="shrink-0 text-sm text-gray-600">
+                  {s.recruiting && "📣 募集中・"}
+                  {s.participants.length}人
+                </span>
               </Link>
             ))}
             {data.sessions.length === 0 && (
