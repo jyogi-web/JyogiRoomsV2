@@ -26,7 +26,7 @@
 | `DISCORD_GUILD_ID` | `wrangler.jsonc` の `vars` | じょぎ Discord サーバーの ID。設定済み |
 | `ANNOUNCE_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 予約・鍵・開閉室の通知と施錠アナウンスを送るチャンネル。設定済み |
 | `ENTRY_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 入退室の通知を送るチャンネル。設定済み |
-| `GAME_CHANNEL_ID` | `wrangler.jsonc` の `vars` | ゲームの開始・募集・参加などの通知を送るチャンネル。空なら入退室と同じチャンネルに送る。Bot に「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限が必要 |
+| `GAME_CHANNEL_ID` | `wrangler.jsonc` の `vars` | ゲームの開始・募集・参加などの通知を送るチャンネル。設定済み。空なら入退室と同じチャンネルに送る。Bot に「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限が必要 |
 | `WIFI_ENTRY_ENABLED` | `wrangler.jsonc` の `vars` | `true` にすると、部室の Wi-Fi に接続中の部員が Web から入室できる（6章「Wi-Fi による入室」）。既定は `false` |
 | `WIFI_ENTRY_BLOCKED_IPS` | `wrangler.jsonc` の `vars` | Wi-Fi による入室を許可しないグローバル IP アドレス（学内 Wi-Fi。カンマ区切り） |
 | `DISCORD_CLIENT_SECRET` | Worker のシークレット | OAuth2 のクライアントシークレット。設定済み |
