@@ -90,18 +90,21 @@ export function buildMessages(
           },
         },
       ];
-    case "room_entered":
+    case "room_entered": {
+      // 学生証による入室が標準のため、Web からの入室だけ方法を表示する
+      const source = event.source === "web" ? `\n⏏️ ${EXIT_SOURCE_LABELS.web}` : "";
       return [
         {
           channel: "entry",
           body: embed(
             "🟢 入室しました",
-            `🚪 ${roomLabel(event.room)}\n👤 ${mention(event.user)}`,
+            `🚪 ${roomLabel(event.room)}\n👤 ${mention(event.user)}${source}`,
             COLORS.green,
             now,
           ),
         },
       ];
+    }
     case "room_exited": {
       const source =
         event.source === "forced"
