@@ -19,6 +19,7 @@
     "db:studio": "drizzle-kit studio",
     "d1:migrate": "wrangler d1 migrations apply VIEW_LOGS_DB --local",
     "touch": "node scripts/touch.ts",
+    "wifi": "node scripts/wifi.ts",
     "bot": "node scripts/bot.ts",
     "bot:register": "node scripts/register-commands.ts",
     "cf-typegen": "wrangler types --include-runtime false",

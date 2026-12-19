@@ -12,6 +12,7 @@ export const queryKeys = {
   upcomingReservations: ["reservations", "upcoming"],
   reservations: ["reservations"],
   card: ["card"],
+  wifi: ["wifi"],
   me: ["me"],
 } as const;
 
@@ -35,6 +36,16 @@ export function useRoomsQuery() {
 }
 
 const ROOMS_REFRESH_MS = 30_000;
+
+/** この端末が接続している Wi-Fi の部室（Web から入室できる部室）。部室状況と同じ間隔で更新する */
+export function useWifiQuery() {
+  const active = useIsUserActive();
+  return useQuery({
+    queryKey: queryKeys.wifi,
+    queryFn: () => call(api.api.wifi.$get()),
+    refetchInterval: active ? ROOMS_REFRESH_MS : false,
+  });
+}
 
 export function useUpcomingReservationsQuery() {
   return useQuery({

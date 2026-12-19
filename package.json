@@ -16,6 +16,7 @@
     "db:seed": "pnpm -C apps/server db:seed",
     "db:reset": "pnpm -C apps/server db:reset",
     "touch": "pnpm -C apps/server touch",
+    "wifi": "pnpm -C apps/server wifi",
     "bot": "pnpm -C apps/server bot",
     "dev:setup": "pnpm db:up && pnpm -C apps/server dev:setup"
   },

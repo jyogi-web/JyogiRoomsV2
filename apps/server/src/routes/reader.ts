@@ -14,7 +14,7 @@ import { notifyAfterResponse } from "../notify.ts";
 import { validate } from "../middleware.ts";
 import { timingSafeEqual } from "../lib/crypto.ts";
 
-const requireReaderKey = createMiddleware<AppEnv>(async (c, next) => {
+export const requireReaderKey = createMiddleware<AppEnv>(async (c, next) => {
   const expected = c.env.READER_API_KEY;
   // キーが未設定の場合は誰も利用できない（設定漏れで無認証にならないようにする）
   if (!expected) {

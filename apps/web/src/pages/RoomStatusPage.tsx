@@ -8,8 +8,8 @@ import { api, call } from "../lib/api.ts";
 import { useMe } from "../lib/auth.tsx";
 import { formatTime } from "../lib/format.ts";
 import { useApiMutation } from "../lib/mutation.ts";
-import type { OkRoom } from "../lib/queries.ts";
-import { queryKeys, useRoomsQuery } from "../lib/queries.ts";
+import type { OkRoom, RoomResult } from "../lib/queries.ts";
+import { queryKeys, useRoomsQuery, useWifiQuery } from "../lib/queries.ts";
 
 export function RoomStatusPage() {
   const rooms = useRoomsQuery();
@@ -30,24 +30,66 @@ export function RoomStatusPage() {
 
       <QueryState query={rooms}>
         {(data) => (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {data.rooms.map((room) =>
-              room.ok ? (
-                <RoomCard key={room.room.id} room={room} />
-              ) : (
-                <div key={room.room.id} className="card p-5">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-bold text-gray-800">{room.room.name}</h2>
-                    <UnknownBadge />
+          <div className="space-y-4">
+            <WifiEntry rooms={data.rooms} />
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {data.rooms.map((room) =>
+                room.ok ? (
+                  <RoomCard key={room.room.id} room={room} />
+                ) : (
+                  <div key={room.room.id} className="card p-5">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-lg font-bold text-gray-800">{room.room.name}</h2>
+                      <UnknownBadge />
+                    </div>
+                    <p className="mt-3 text-sm text-amber-700">{room.error}</p>
                   </div>
-                  <p className="mt-3 text-sm text-amber-700">{room.error}</p>
-                </div>
-              ),
-            )}
+                ),
+              )}
+            </div>
           </div>
         )}
       </QueryState>
     </div>
+  );
+}
+
+/**
+ * 部室の Wi-Fi に接続している間だけ表示する入室ボタン（サーバーでも検証する）
+ * Wi-Fi は全部室で共通のため、どの部室にいるかは本人が選ぶ。
+ */
+function WifiEntry({ rooms }: { rooms: Array<RoomResult> }) {
+  const me = useMe();
+  const wifi = useWifiQuery();
+  const enter = useApiMutation({
+    mutationFn: (room: { id: number; name: string }) =>
+      call(api.api.rooms[":roomId"].enter.$post({ param: { roomId: String(room.id) } })),
+    successMessage: (_, room) => `${room.name}に入室しました`,
+    invalidate: [queryKeys.rooms, queryKeys.me],
+  });
+
+  const isInside = rooms.some((r) => r.ok && r.occupants.some((o) => o.user.id === me.user.id));
+  const choices = rooms.filter((r) => wifi.data?.roomIds.includes(r.room.id));
+  if (isInside || choices.length === 0) return null;
+
+  return (
+    <section className="card p-5">
+      <h2 className="text-lg font-bold text-gray-800">📶 どの部室に入室しますか？</h2>
+      <p className="mt-1 mb-3 text-sm text-gray-600">今いる部室を選んでください。</p>
+      <div className="flex gap-2">
+        {choices.map(({ room }) => (
+          <button
+            key={room.id}
+            type="button"
+            disabled={enter.isPending}
+            className="btn btn-primary flex-1 !px-2 text-sm"
+            onClick={() => enter.mutate(room)}
+          >
+            {room.name}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
