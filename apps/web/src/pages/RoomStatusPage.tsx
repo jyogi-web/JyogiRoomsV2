@@ -9,12 +9,12 @@ import { useMe } from "../lib/auth.tsx";
 import { formatTime } from "../lib/format.ts";
 import { useApiMutation } from "../lib/mutation.ts";
 import type { OkRoom } from "../lib/queries.ts";
-import { queryKeys, useDeviceQuery, useRoomsQuery } from "../lib/queries.ts";
+import { queryKeys, useRoomsQuery, useWifiQuery } from "../lib/queries.ts";
 
 export function RoomStatusPage() {
   const rooms = useRoomsQuery();
-  const device = useDeviceQuery();
-  const connectedRoomIds = device.data?.connectedRoomIds ?? [];
+  const wifi = useWifiQuery();
+  const connectedRoomIds = wifi.data?.roomIds ?? [];
 
   // 閲覧ログ（どれくらい部室状況が見られているかの把握に使う）
   useEffect(() => {
@@ -67,7 +67,7 @@ function RoomCard({ room, isWifiConnected }: { room: OkRoom; isWifiConnected: bo
   const enter = useApiMutation({
     mutationFn: () => call(api.api.rooms[":roomId"].enter.$post({ param: { roomId } })),
     successMessage: `${room.room.name}に入室しました`,
-    invalidate: [...invalidate, queryKeys.device],
+    invalidate,
   });
   const exit = useApiMutation({
     mutationFn: () => call(api.api.rooms[":roomId"].exit.$post({ param: { roomId } })),
@@ -154,7 +154,7 @@ function RoomCard({ room, isWifiConnected }: { room: OkRoom; isWifiConnected: bo
       </div>
 
       <div className="flex gap-2">
-        {/* 部室の Wi-Fi への接続を確認できている間だけ表示する（サーバーでも検証する） */}
+        {/* 部室の Wi-Fi に接続している間だけ表示する（サーバーでも検証する） */}
         {isWifiConnected && !isInside && (
           <button
             type="button"

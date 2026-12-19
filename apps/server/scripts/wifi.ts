@@ -1,18 +1,17 @@
-// 部室の Raspberry Pi による Wi-Fi の接続確認を再現する（実機がなくても Web からの入室を確認できる）
-//   pnpm wifi <部室ID> <MACアドレス...>
+// 部室の Raspberry Pi からの報告を再現する（この PC を部室の Wi-Fi に接続していることにする）
+//   pnpm wifi <部室ID>
 import { postToLocalServer, readDevVars } from "./_shared.ts";
 
-const [roomId, ...macAddresses] = process.argv.slice(2).filter((arg) => arg !== "--");
-if (!roomId || macAddresses.length === 0) {
-  console.info("使い方: pnpm wifi <部室ID(1〜3)> <MACアドレス...>");
+const [roomId] = process.argv.slice(2).filter((arg) => arg !== "--");
+if (!roomId) {
+  console.info("使い方: pnpm wifi <部室ID(1〜3)>");
   process.exit(1);
 }
 
 const vars = await readDevVars();
-const response = await postToLocalServer(`/api/rooms/${roomId}/devices`, {
+const response = await postToLocalServer(`/api/rooms/${roomId}/network`, {
   method: "POST",
-  headers: { "Content-Type": "application/json", "X-Api-Key": vars.READER_API_KEY ?? "" },
-  body: JSON.stringify({ mac_addresses: macAddresses }),
+  headers: { "X-Api-Key": vars.READER_API_KEY ?? "" },
 });
 console.info(`HTTP ${response.status}`);
 console.info(JSON.stringify(await response.json(), null, 2));

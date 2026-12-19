@@ -14,7 +14,7 @@ export const queryKeys = {
   upcomingReservations: ["reservations", "upcoming"],
   reservations: ["reservations"],
   card: ["card"],
-  device: ["device"],
+  wifi: ["wifi"],
   me: ["me"],
   games: ["games"],
   visitPlans: ["visit-plans"],
@@ -47,8 +47,8 @@ const LIVE_REFRESH_MS = 30_000;
 /** 全部室の状況 */
 export const useRoomsQuery = () => useLiveQuery(queryKeys.rooms, fetchRooms);
 
-/** 自分の端末と、部室の Wi-Fi への接続を確認できている部室 */
-export const useDeviceQuery = () => useLiveQuery(queryKeys.device, fetchDevice);
+/** この端末が接続している Wi-Fi の部室（Web から入室できる部室） */
+export const useWifiQuery = () => useLiveQuery(queryKeys.wifi, fetchWifi);
 
 /** プレイ中のゲームと参加者 */
 export const useGameStatusQuery = () => useLiveQuery(queryKeys.gameStatus, fetchGameStatus);
@@ -91,7 +91,7 @@ export function useUsersQuery() {
 
 export type RoomsResponse = Awaited<ReturnType<typeof fetchRooms>>;
 const fetchRooms = () => call(api.api.rooms.$get());
-const fetchDevice = () => call(api.api.device.$get());
+const fetchWifi = () => call(api.api.wifi.$get());
 export type GameStatus = Awaited<ReturnType<typeof fetchGameStatus>>;
 const fetchGameStatus = () => call(api.api.games.status.$get());
 export type GameSession = GameStatus["sessions"][number];

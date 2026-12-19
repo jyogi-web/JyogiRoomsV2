@@ -10,7 +10,7 @@
 | Worker `jyogi-rooms` | Web・API・Discord Bot・施錠アナウンス。カスタムドメイン `rooms.jyogi.net` |
 | PostgreSQL（Neon） | 旧システムから引き継いだ DB。Worker からは Hyperdrive 経由で接続する |
 | Hyperdrive | Worker と Neon の間の接続プール。**クエリのキャッシュは無効にする**（有効だと部室状況が最大60秒古くなるため） |
-| D1 `jyogi-view-logs` | 閲覧ログ（旧 `view-log-worker` が使っていたものを引き継ぐ）と、部員の端末の Wi-Fi 接続確認 |
+| D1 `jyogi-view-logs` | 閲覧ログ（旧 `view-log-worker` が使っていたものを引き継ぐ）と、部室の Wi-Fi の接続元 |
 | KV | 施錠アナウンス設定のキャッシュ（Cron が毎分 DB に接続して Neon が休止できなくなるのを防ぐ） |
 | Cron Trigger | 毎分起動し、設定した時刻に施錠アナウンスを送る |
 
@@ -178,7 +178,7 @@ $env:DATABASE_URL = "postgres://postgres:restore@127.0.0.1:55432/restored"
    pnpm -C apps/server exec wrangler d1 migrations list VIEW_LOGS_DB --remote --profile jyogi
    ```
 
-   `0001`・`0002` が適用待ちに表示されないことを確認する（`0001`・`0002` は旧 view-log-worker と同じファイル。`0003_user_devices` は Wi-Fi による入室を使う場合だけ適用する）。
+   `0001`・`0002` が適用待ちに表示されないことを確認する（`0001`・`0002` は旧 view-log-worker と同じファイル。`0003_room_networks` は Wi-Fi による入室を使う場合だけ適用する）。
 
 5. **Discord Developer Portal**（旧システムの Bot と同じアプリケーションを使う）
    - OAuth2 → Redirects に `https://rooms.jyogi.net/auth/callback` を追加する
@@ -450,14 +450,16 @@ API_KEY=<READER_API_KEY と同じ値>
 
 ### Wi-Fi による入室
 
-部室の Raspberry Pi が Wi-Fi 上の端末を毎分調べ、登録済みの端末を確認できた部員だけが Web から入室できる機能です（既定は無効）。
+部室の Wi-Fi に接続している部員だけが、Web から入室できる機能です（既定は無効）。
+部室の Raspberry Pi が毎分リクエストを送り、サーバーは、その接続元と同じグローバル IP アドレスからの操作を部室の Wi-Fi とみなします。部員の端末の登録は不要です。
 
 **有効にする前に確認すること**
 
-- 部員の端末と Raspberry Pi が同じネットワークにあること。大学全体の Wi-Fi（広いネットワーク）や、端末同士の通信を禁止している Wi-Fi では使えない
-- ネットワーク内の全アドレスに通信を送るため、部室の Wi-Fi の管理者に了承を得ていること
-- 複数の部室が同じネットワークの場合、どの部室にいるかは区別できない。その場合は1部室だけに設置する
-- MAC アドレスは本人確認にはならない。部室に置いたままの機器を登録すれば、部室の外からも入室できてしまうことを了承の上で使う
+- Raspberry Pi が、部員の使う Wi-Fi と同じルーターに接続していること
+- 部室の外と、グローバル IP アドレスが違うこと。ルーターを学内ネットワークにつなぐ場合、大学全体が同じアドレスになり、部室の外からも入室できてしまうことがある。
+  部室の Wi-Fi と、学内の別の Wi-Fi で `https://rooms.jyogi.net/cdn-cgi/trace` を開き、`ip=` の値が違うことを確認する
+- 複数の部室が同じルーターを使う場合、どの部室にいるかは区別できない。その場合は1部室だけに設置する
+- スマートフォンがモバイル通信・VPN・iCloud プライベートリレーを使っていると、部室にいても入室できないことがある
 
 **手順**
 
@@ -467,17 +469,12 @@ API_KEY=<READER_API_KEY と同じ値>
    pnpm -C apps/server exec wrangler d1 migrations apply VIEW_LOGS_DB --remote --profile jyogi
    ```
 
-2. `raspi/wifi_presence.py` を Raspberry Pi の `~/JyogiRooms_raspi/` に置き、端末が見つかるか確認する（この時点では送信しない）
-
-   ```bash
-   cd ~/JyogiRooms_raspi && python3 wifi_presence.py --dry-run
-   ```
-
-3. `wrangler.jsonc` の `WIFI_ENTRY_ENABLED` を `"true"` にしてデプロイする
-4. Raspberry Pi の `crontab -e` に次の行を追加する（API キーは学生証リーダーの `.env` を使う）
+2. `wrangler.jsonc` の `WIFI_ENTRY_ENABLED` を `"true"` にしてデプロイする
+3. Raspberry Pi の `crontab -e` に次の2行を追加する（IPv4 と IPv6 の両方を報告する。API キーは学生証リーダーの `.env` を使う）
 
    ```
-   * * * * * cd ~/JyogiRooms_raspi && set -a && . ./.env && set +a && python3 wifi_presence.py
+   * * * * * . ~/JyogiRooms_raspi/.env; curl -4 -sf -m 20 -o /dev/null -X POST -H "X-Api-Key: $API_KEY" "${API_URL\%/touch}/network"
+   * * * * * . ~/JyogiRooms_raspi/.env; curl -6 -sf -m 20 -o /dev/null -X POST -H "X-Api-Key: $API_KEY" "${API_URL\%/touch}/network"
    ```
 
 止めるときは `WIFI_ENTRY_ENABLED` を `"false"` に戻してデプロイし、crontab の行を削除します。学生証による入退室には影響しません。

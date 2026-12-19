@@ -13,7 +13,7 @@ import type { SessionUser } from "./auth/session.ts";
 export interface Env {
   /** PostgreSQL への接続（本番は Hyperdrive 経由で Neon、ローカルは docker compose の DB） */
   HYPERDRIVE: Hyperdrive;
-  /** 閲覧ログと、部員の端末の Wi-Fi 接続確認（Cloudflare D1）。未設定なら記録しない */
+  /** 閲覧ログと、部室の Wi-Fi の接続元（Cloudflare D1）。未設定なら記録しない */
   VIEW_LOGS_DB?: D1Database;
   /** 施錠アナウンス設定のキャッシュなど（Cloudflare KV） */
   CACHE?: KVNamespace;

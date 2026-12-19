@@ -34,7 +34,7 @@
     },
   ],
 
-  // 閲覧ログ（旧 view-log-worker と同じ D1 データベースを引き継ぐ）と、部員の端末の Wi-Fi 接続確認
+  // 閲覧ログ（旧 view-log-worker と同じ D1 データベースを引き継ぐ）と、部室の Wi-Fi の接続元
   "d1_databases": [
     {
       "binding": "VIEW_LOGS_DB",
