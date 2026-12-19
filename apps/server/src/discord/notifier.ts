@@ -31,7 +31,7 @@ export interface DiscordMessage {
 
 /** 送信先チャンネルとメッセージ */
 export interface OutgoingMessage {
-  channel: "announce" | "entry";
+  channel: "announce" | "entry" | "game";
   body: DiscordMessage;
 }
 
@@ -217,11 +217,10 @@ export function buildMessages(
       }
       return messages;
     }
-    // ゲームの通知は入退室と同じチャンネルに送る（予約・鍵などの大事なお知らせを流さないため）
     case "game_recruiting":
       return [
         {
-          channel: "entry",
+          channel: "game",
           body: {
             ...embed(
               "📣 参加者募集",
@@ -245,7 +244,7 @@ export function buildMessages(
           : ["🔄 ゲーム変更", `${event.previousGame.name} → **${event.game.name}**`];
       return [
         {
-          channel: "entry",
+          channel: "game",
           body: {
             ...embed(
               title,
@@ -263,7 +262,7 @@ export function buildMessages(
       const joined = event.type === "game_joined";
       return [
         {
-          channel: "entry",
+          channel: "game",
           body: embed(
             joined ? "➕ 途中参加" : "➖ 途中退出",
             `${mention(event.user)} が **${event.game.name}** ${joined ? "に参加しました" : "から抜けました"}（現在${event.count}人）`,
@@ -277,7 +276,7 @@ export function buildMessages(
       const seconds = (event.endedAt.getTime() - event.startedAt.getTime()) / 1000;
       return [
         {
-          channel: "entry",
+          channel: "game",
           body: embed(
             "🏁 ゲーム終了",
             `**${event.game.name}** のプレイが終了しました（${formatDuration(seconds)}）\n👥 ${event.participants.map(mention).join(" ")}`,
@@ -290,10 +289,11 @@ export function buildMessages(
   }
 }
 
-function channelIdOf(env: Env, channel: OutgoingMessage["channel"]) {
-  return channel === "entry"
-    ? env.ENTRY_CHANNEL_ID || env.ANNOUNCE_CHANNEL_ID
-    : env.ANNOUNCE_CHANNEL_ID;
+type ChannelSettings = Pick<Env, "ANNOUNCE_CHANNEL_ID" | "ENTRY_CHANNEL_ID" | "GAME_CHANNEL_ID">;
+
+export function channelIdOf(env: ChannelSettings, channel: OutgoingMessage["channel"]) {
+  const entry = env.ENTRY_CHANNEL_ID || env.ANNOUNCE_CHANNEL_ID;
+  return { announce: env.ANNOUNCE_CHANNEL_ID, entry, game: env.GAME_CHANNEL_ID || entry }[channel];
 }
 
 /** メッセージを送信する。失敗してもログに残すだけで例外は投げない */

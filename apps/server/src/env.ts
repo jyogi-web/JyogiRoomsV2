@@ -29,6 +29,8 @@ export interface Env {
   ANNOUNCE_CHANNEL_ID?: string;
   /** 入退室の通知を送るチャンネル（未設定なら ANNOUNCE_CHANNEL_ID） */
   ENTRY_CHANNEL_ID?: string;
+  /** ゲーム状況の通知を送るチャンネル（未設定なら入退室と同じチャンネル） */
+  GAME_CHANNEL_ID?: string;
   /** "true" のときだけ、部室の Wi-Fi に接続中の部員が Web から入室できる */
   WIFI_ENTRY_ENABLED?: string;
   /** 上の対象にしないネットワークのグローバル IP アドレス（学内 Wi-Fi など。カンマ区切り） */

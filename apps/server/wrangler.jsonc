@@ -58,6 +58,8 @@
     "DISCORD_GUILD_ID": "1215894283899633664",
     "ANNOUNCE_CHANNEL_ID": "1491297447459295242",
     "ENTRY_CHANNEL_ID": "1225254111293870111",
+    // ゲーム状況の通知を送るチャンネル。空なら入退室と同じチャンネルに送る
+    "GAME_CHANNEL_ID": "",
     "NOTIFY_ROOM_ID": "3",
     // 部室の Wi-Fi に接続中の部員による Web からの入室。有効にする前の準備は docs/operations.md を参照する
     "WIFI_ENTRY_ENABLED": "false",

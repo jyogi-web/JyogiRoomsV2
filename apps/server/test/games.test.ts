@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, test } from "vite-plus/test";
 import { gameSessions } from "../src/db/schema.ts";
-import { buildMessages } from "../src/discord/notifier.ts";
+import { buildMessages, channelIdOf } from "../src/discord/notifier.ts";
 import { handleTouch } from "../src/domain/cards.ts";
 import type { GameEvent } from "../src/domain/game-sessions.ts";
 import * as games from "../src/domain/games.ts";
@@ -349,11 +349,14 @@ test("履歴は新しい順に続きを取得でき、入り直した人を重�
   expect(page2.map((s) => s.participants.map((u) => u.id))).toEqual([[a.id, b.id]]);
 });
 
-test("通知は入退室のチャンネルに送り、開始の通知には参加ボタンを付ける", async () => {
+test("通知はゲーム用のチャンネル（未設定なら入退室のチャンネル）に送り、開始の通知には参加ボタンを付ける", async () => {
   const a = await player();
   const { sessionId, events } = await start(a);
   const [message] = buildMessages(events[0]!, { now });
-  expect(message!.channel).toBe("entry");
+  expect(message!.channel).toBe("game");
+  const channels = { ANNOUNCE_CHANNEL_ID: "1", ENTRY_CHANNEL_ID: "2" };
+  expect(channelIdOf({ ...channels, GAME_CHANNEL_ID: "3" }, "game")).toBe("3");
+  expect(channelIdOf({ ...channels, GAME_CHANNEL_ID: "" }, "game")).toBe("2");
   expect(message!.body.embeds![0]!.description).toContain("**スマブラSP** をプレイ中です");
   expect(message!.body.components![0]!.components[0]!.custom_id).toBe(`game-join:${sessionId}`);
   const ended = await games.endGame(db, { sessionId, actor: a, now: at(95) });
