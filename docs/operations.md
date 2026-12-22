@@ -29,7 +29,7 @@
 | `GAME_CHANNEL_ID` | `wrangler.jsonc` の `vars` | ゲームの開始・募集・参加などの通知を送るチャンネル。設定済み。空なら入退室と同じチャンネルに送る。Bot に「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限が必要 |
 | `WIFI_ENTRY_ENABLED` | `wrangler.jsonc` の `vars` | `true` にすると、部室の Wi-Fi に接続中の部員が Web から入室できる（6章「Wi-Fi による入室」）。既定は `false`。設定済み（`true`） |
 | `WIFI_ENTRY_BLOCKED_IPS` | `wrangler.jsonc` の `vars` | Wi-Fi による入室を許可しないグローバル IP アドレス（学内 Wi-Fi。カンマ区切り）。eduroam・FITNeS.1X（部室で確認）の値を設定済み |
-| `WIFI_ENTRY_FIXED_IPS` | `wrangler.jsonc` の `vars` | Raspberry Pi の報告がなくても、常に部室の Wi-Fi とみなすグローバル IP アドレス（カンマ区切り）。NewJyogiNet の値を設定済み |
+| `WIFI_ENTRY_FIXED_IPS` | `wrangler.jsonc` の `vars` | Raspberry Pi の報告がなくても、常に部室の Wi-Fi とみなすグローバル IP アドレス（カンマ区切り）。JYOGI_NET・JYOGI_NET_5G・NewJyogiNet の値を設定済み |
 | `DISCORD_CLIENT_SECRET` | Worker のシークレット | OAuth2 のクライアントシークレット。設定済み |
 | `DISCORD_BOT_TOKEN` | Worker のシークレット | Bot トークン（通知の送信・サーバー所属の確認）。設定済み |
 | `DISCORD_PUBLIC_KEY` | Worker のシークレット | Interactions の署名検証用の公開鍵。設定済み |
@@ -466,9 +466,9 @@ API_KEY=<READER_API_KEY と同じ値>
 - スマートフォンがモバイル通信・VPN・iCloud プライベートリレーを使っていると、部室にいても入室できないことがある
 
 部室の Wi-Fi のうち、JYOGI_NET と JYOGI_NET_5G は同じ `ip=`、NewJyogiNet は別の `ip=` だった（2026-12-22 確認）。
-NewJyogiNet には報告する端末がないため、その `ip=` を `WIFI_ENTRY_FIXED_IPS` に設定している。
+この2つの `ip=` は、`WIFI_ENTRY_FIXED_IPS` に設定している（Raspberry Pi の報告がなくても入室できるようにするため）。
 ルーターの IP アドレスは大学のネットワークから割り当てられているため、変わる可能性がある。
-NewJyogiNet から入室できなくなったら `ip=` を確認して更新する（古い値のままにすると、その値を割り当てられた別の場所から入室できてしまうおそれがある）。
+部室の Wi-Fi から入室できなくなったら `ip=` を確認して更新する（古い値のままにすると、その値を割り当てられた別の場所から入室できてしまうおそれがある）。
 
 **手順**
 
