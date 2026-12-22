@@ -178,6 +178,18 @@ test("学内 Wi-Fi からは、Raspberry Pi が誤ってつながっていても
   expect((await user.enter(1, ROOM_IP)).status).toBe(200);
 });
 
+test("固定の設定にあるネットワークからは、報告がなくても全部室に入室できる", async () => {
+  const user = await member();
+  const fixed = "203.0.113.30";
+  env = { ...env, WIFI_ENTRY_FIXED_IPS: `${ROOM_IP}, ${fixed}`, WIFI_ENTRY_BLOCKED_IPS: ROOM_IP };
+  expect(await user.roomIds(fixed)).toEqual({ roomIds: [1, 2, 3] });
+  // 学内 Wi-Fi の設定を優先する
+  expect(await user.roomIds(ROOM_IP)).toEqual({ roomIds: [] });
+  expect(await user.roomIds(OTHER_IP)).toEqual({ roomIds: [] });
+  expect((await user.enter(2, fixed)).status).toBe(200);
+  expect(await activeVisits(db)).toMatchObject([{ roomId: 2, userId: user.id }]);
+});
+
 test("ログインしていなければ入室できず、API キーが正しくなければ報告できない", async () => {
   await report(1, ROOM_IP);
   const anonymous = await request("POST", "/rooms/1/enter", {

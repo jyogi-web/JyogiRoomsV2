@@ -35,6 +35,8 @@ export interface Env {
   WIFI_ENTRY_ENABLED?: string;
   /** 上の対象にしないネットワークのグローバル IP アドレス（学内 Wi-Fi など。カンマ区切り） */
   WIFI_ENTRY_BLOCKED_IPS?: string;
+  /** 報告がなくても常に部室の Wi-Fi とみなすグローバル IP アドレス（カンマ区切り） */
+  WIFI_ENTRY_FIXED_IPS?: string;
   /** 予約通知で鍵の所持者をメンションする部室（既定: 3） */
   NOTIFY_ROOM_ID?: string;
 
