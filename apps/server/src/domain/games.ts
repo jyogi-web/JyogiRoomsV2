@@ -16,7 +16,9 @@ import {
   leaveSessionLocked,
   listActiveSessions,
   participantsBySession,
+  RECRUIT_MAX,
 } from "./game-sessions.ts";
+export { RECRUIT_MAX } from "./game-sessions.ts";
 import type { RoomRef } from "./rooms.ts";
 import { currentVisitOf, findRoom, lockUserAndRooms } from "./rooms.ts";
 import type { Actor, UserSummary } from "./users.ts";
@@ -26,8 +28,6 @@ import { getUserSummariesByIds, isAdminOrManager } from "./users.ts";
 export const GAME_ROOM_ID = 2;
 const NAME_MAX_LENGTH = 50;
 const NOTE_MAX_LENGTH = 50;
-/** 一度に募集できる人数 */
-export const RECRUIT_MAX = 10;
 /** 更新がないままこの時間が過ぎたら、まだ遊んでいるかを確認する */
 export const STALE_AFTER_MS = 3 * 60 * 60 * 1000;
 /** よく遊ぶゲームを上に並べるときに数える期間 */

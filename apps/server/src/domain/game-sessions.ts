@@ -9,6 +9,9 @@ import type { RoomRef } from "./rooms.ts";
 import type { UserSummary } from "./users.ts";
 import { getUserSummariesByIds } from "./users.ts";
 
+/** 一度に募集できる人数 */
+export const RECRUIT_MAX = 10;
+
 export interface GameRef {
   id: number;
   name: string;
@@ -171,7 +174,14 @@ export async function leaveSessionLocked(
   }
   await tx
     .update(gameSessions)
-    .set({ lastActivityAt: now, updatedAt: now })
+    .set({
+      // 募集中なら、抜けた分の枠を戻す（抜けて入り直した人を二重に数えないため）。
+      // 募集が埋まって終わった後は、勝手に募集を再開しない
+      recruitCount:
+        session.recruitCount === null ? null : Math.min(session.recruitCount + 1, RECRUIT_MAX),
+      lastActivityAt: now,
+      updatedAt: now,
+    })
     .where(eq(gameSessions.id, session.id));
   return { type: "game_left", room, sessionId: session.id, game: session.game, user, count };
 }

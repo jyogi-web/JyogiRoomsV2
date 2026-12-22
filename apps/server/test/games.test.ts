@@ -318,6 +318,29 @@ describe("メモと募集", () => {
     expect(await counts()).toEqual([null]);
   });
 
+  test("募集中に抜けたら枠を戻し、入り直しても二重に減らない。埋まった後は再開しない", async () => {
+    const [a, b, c] = [await player(), await player(), await player()];
+    const recruitCount = async () => (await games.getGameStatus(db, now)).sessions[0]!.recruitCount;
+    await games.recruitPlayers(db, {
+      gameId: smash.id,
+      note: null,
+      recruitCount: 2,
+      actor: a,
+      now,
+    });
+    const sessionId = (await games.getGameStatus(db, now)).sessions[0]!.id;
+    await join(b, sessionId);
+    expect(await recruitCount()).toBe(1);
+    await games.leaveGame(db, { actor: b, now });
+    expect(await recruitCount()).toBe(2);
+    await join(b, sessionId);
+    expect(await recruitCount()).toBe(1);
+    await join(c, sessionId);
+    expect(await recruitCount()).toBeNull();
+    await games.leaveGame(db, { actor: c, now });
+    expect(await recruitCount()).toBeNull();
+  });
+
   test("募集のコマンドは、まだなら開始し、参加中なら同じ記録のまま募集して通知する", async () => {
     const a = await player();
     const recruit = (gameId: number, note: string | null, recruitCount: number) =>
