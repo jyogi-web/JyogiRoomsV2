@@ -27,6 +27,7 @@
 | `ANNOUNCE_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 予約・鍵・開閉室の通知と施錠アナウンスを送るチャンネル。設定済み |
 | `ENTRY_CHANNEL_ID` | `wrangler.jsonc` の `vars` | 入退室の通知を送るチャンネル。設定済み |
 | `GAME_CHANNEL_ID` | `wrangler.jsonc` の `vars` | ゲームの開始・募集・参加などの通知を送るチャンネル。設定済み。空なら入退室と同じチャンネルに送る。Bot に「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限が必要 |
+| `GAME_THREAD_IDS` | `wrangler.jsonc` の `vars` | ゲームごとの通知先のスレッド。`モンスト=<スレッドID>` のように「ゲーム名=スレッドID」をカンマ区切りで書く。書いていないゲームは `GAME_CHANNEL_ID` に送る。Bot に、そのスレッドの「スレッドでメッセージを送信」の権限が必要 |
 | `WIFI_ENTRY_ENABLED` | `wrangler.jsonc` の `vars` | `true` にすると、部室の Wi-Fi に接続中の部員が Web から入室できる（6章「Wi-Fi による入室」）。既定は `false`。設定済み（`true`） |
 | `WIFI_ENTRY_BLOCKED_IPS` | `wrangler.jsonc` の `vars` | Wi-Fi による入室を許可しないグローバル IP アドレス（学内 Wi-Fi。カンマ区切り）。eduroam・FITNeS.1X（部室で確認）の値を設定済み |
 | `WIFI_ENTRY_FIXED_IPS` | `wrangler.jsonc` の `vars` | Raspberry Pi の報告がなくても、常に部室の Wi-Fi とみなすグローバル IP アドレス（カンマ区切り）。JYOGI_NET・JYOGI_NET_5G・NewJyogiNet の値を設定済み |

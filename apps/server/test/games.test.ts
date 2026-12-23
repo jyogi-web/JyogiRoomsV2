@@ -378,8 +378,14 @@ test("通知はゲーム用のチャンネル（未設定なら入退室のチ�
   const [message] = buildMessages(events[0]!, { now });
   expect(message!.channel).toBe("game");
   const channels = { ANNOUNCE_CHANNEL_ID: "1", ENTRY_CHANNEL_ID: "2" };
-  expect(channelIdOf({ ...channels, GAME_CHANNEL_ID: "3" }, "game")).toBe("3");
-  expect(channelIdOf({ ...channels, GAME_CHANNEL_ID: "" }, "game")).toBe("2");
+  expect(channelIdOf({ ...channels, GAME_CHANNEL_ID: "3" }, message!)).toBe("3");
+  expect(channelIdOf({ ...channels, GAME_CHANNEL_ID: "" }, message!)).toBe("2");
+  // スレッドを指定したゲームはそのスレッドへ。名前の全角・半角や空白の違いは無視し、ほかのゲームと入退室には影響しない
+  const threads = { ...channels, GAME_CHANNEL_ID: "3", GAME_THREAD_IDS: "モンスト=9, ｽﾏﾌﾞﾗ SP = 8" };
+  expect(channelIdOf(threads, message!)).toBe("8");
+  expect(channelIdOf(threads, { channel: "game", gameName: "モンスト" })).toBe("9");
+  expect(channelIdOf(threads, { channel: "game", gameName: "桃太郎電鉄" })).toBe("3");
+  expect(channelIdOf(threads, { channel: "entry" })).toBe("2");
   expect(message!.body.embeds![0]!.description).toContain("**スマブラSP** をプレイ中です");
   expect(message!.body.components![0]!.components[0]!.custom_id).toBe(`game-join:${sessionId}`);
   const ended = await games.endGame(db, { sessionId, actor: a, now: at(95) });

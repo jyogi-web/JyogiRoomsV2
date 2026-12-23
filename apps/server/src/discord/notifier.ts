@@ -4,6 +4,7 @@
 // - Bot トークンや送信先が未設定の環境（ローカル開発など）では、送信内容をログに出すだけにする
 import type { Env } from "../env.ts";
 import type { GameEvent } from "../domain/game-sessions.ts";
+import { gameNameKey } from "../domain/games.ts";
 import type { KeyEvent } from "../domain/keys.ts";
 import type { ReservationEvent } from "../domain/reservations.ts";
 import type { ExitSource, RoomEvent, RoomRef } from "../domain/rooms.ts";
@@ -32,6 +33,8 @@ export interface DiscordMessage {
 /** 送信先チャンネルとメッセージ */
 export interface OutgoingMessage {
   channel: "announce" | "entry" | "game";
+  /** ゲームの通知のとき、そのゲームの名前（ゲームごとのスレッドに送るため） */
+  gameName?: string;
   body: DiscordMessage;
 }
 
@@ -221,6 +224,7 @@ export function buildMessages(
       return [
         {
           channel: "game",
+          gameName: event.game.name,
           body: {
             ...embed(
               "📣 参加者募集",
@@ -245,6 +249,7 @@ export function buildMessages(
       return [
         {
           channel: "game",
+          gameName: event.game.name,
           body: {
             ...embed(
               title,
@@ -263,6 +268,7 @@ export function buildMessages(
       return [
         {
           channel: "game",
+          gameName: event.game.name,
           body: embed(
             joined ? "➕ 途中参加" : "➖ 途中退出",
             `${mention(event.user)} が **${event.game.name}** ${joined ? "に参加しました" : "から抜けました"}（現在${event.count}人）`,
@@ -277,6 +283,7 @@ export function buildMessages(
       return [
         {
           channel: "game",
+          gameName: event.game.name,
           body: embed(
             "🏁 ゲーム終了",
             `**${event.game.name}** のプレイが終了しました（${formatDuration(seconds)}）\n👥 ${event.participants.map(mention).join(" ")}`,
@@ -289,17 +296,38 @@ export function buildMessages(
   }
 }
 
-type ChannelSettings = Pick<Env, "ANNOUNCE_CHANNEL_ID" | "ENTRY_CHANNEL_ID" | "GAME_CHANNEL_ID">;
+type ChannelSettings = Pick<
+  Env,
+  "ANNOUNCE_CHANNEL_ID" | "ENTRY_CHANNEL_ID" | "GAME_CHANNEL_ID" | "GAME_THREAD_IDS"
+>;
 
-export function channelIdOf(env: ChannelSettings, channel: OutgoingMessage["channel"]) {
+/** GAME_THREAD_IDS（「ゲーム名=スレッドID」のカンマ区切り）から、このゲームのスレッドを探す */
+function gameThreadIdOf(setting: string | undefined, gameName: string) {
+  for (const pair of (setting ?? "").split(",")) {
+    const separator = pair.lastIndexOf("=");
+    if (separator > 0 && gameNameKey(pair.slice(0, separator)) === gameNameKey(gameName)) {
+      return pair.slice(separator + 1).trim() || undefined;
+    }
+  }
+  return undefined;
+}
+
+export function channelIdOf(
+  env: ChannelSettings,
+  message: Pick<OutgoingMessage, "channel" | "gameName">,
+) {
   const entry = env.ENTRY_CHANNEL_ID || env.ANNOUNCE_CHANNEL_ID;
-  return { announce: env.ANNOUNCE_CHANNEL_ID, entry, game: env.GAME_CHANNEL_ID || entry }[channel];
+  const game =
+    (message.gameName && gameThreadIdOf(env.GAME_THREAD_IDS, message.gameName)) ||
+    env.GAME_CHANNEL_ID ||
+    entry;
+  return { announce: env.ANNOUNCE_CHANNEL_ID, entry, game }[message.channel];
 }
 
 /** メッセージを送信する。失敗してもログに残すだけで例外は投げない */
 export async function sendMessages(env: Env, messages: Array<OutgoingMessage>) {
   for (const message of messages) {
-    const channelId = channelIdOf(env, message.channel);
+    const channelId = channelIdOf(env, message);
     if (!env.DISCORD_BOT_TOKEN || !channelId) {
       console.info(
         `[通知（未送信: Discord 未設定）] ${message.channel}`,
